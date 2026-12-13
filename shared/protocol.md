@@ -293,7 +293,9 @@ GET /api/files/<id>
 Authorization: Bearer <token>
 ```
 
-返回文件字节，带 `Content-Disposition` 与 `Content-Type`。
+返回文件字节，带 `Content-Disposition`、`Content-Type` 与 `X-TyChat-Sha256`（文件内容 SHA-256，客户端可据此校验）。
+
+状态码：`200` 成功；`401` 未携带/无效 token；`404` 文件不存在。
 
 ### 5.5.5 发送文件消息
 
