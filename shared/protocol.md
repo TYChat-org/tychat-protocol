@@ -219,8 +219,17 @@ TYCHAT1|DISCOVER
 ### 5.2 Hub → 应答（单播回给请求方源地址）
 
 ```
-TYCHAT1|ADVERTISE|{"port":8418,"name":"研发部","ver":"0.1.0","users":12,"proto":1}
+TYCHAT1|ADVERTISE|{"id":"srv_01a26e1e","port":8418,"name":"研发部","ver":"0.1.0","users":12,"proto":1}
 ```
+
+| 字段 | 说明 |
+|---|---|
+| `id` | Hub 的 server_id，**客户端据此去重**（同一 Hub 会从多个网卡各回一份） |
+| `port` | TCP 聊天端口 |
+| `name` | Hub 显示名 |
+| `ver` | Hub 版本 |
+| `users` | 当前在线人数 |
+| `proto` | 协议版本 |
 
 ### 5.3 客户端行为
 
