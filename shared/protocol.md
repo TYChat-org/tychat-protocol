@@ -240,6 +240,95 @@ TYCHAT1|ADVERTISE|{"id":"srv_01a26e1e","port":8418,"name":"研发部","ver":"0.1
 
 ---
 
+## 5.5 文件传输
+
+文件**不走 TCP 聊天连接**（大文件会阻塞消息），由 Hub 额外提供一个 HTTP 服务。
+
+### 5.5.1 端口
+
+| 项 | 值 |
+|---|---|
+| 默认端口 | TCP 端口 + 1（即 `8419`） |
+| 发现广播 | `ADVERTISE` 里带 `http` 字段 |
+
+### 5.5.2 鉴权
+
+登录成功后 `auth.ok` 会下发 `file_token`（随机字符串，绑定 `user_id`，连接断开即失效）。
+所有文件请求必须携带：
+
+```
+Authorization: Bearer <file_token>
+```
+
+### 5.5.3 上传
+
+```
+POST /api/files
+Authorization: Bearer <token>
+Content-Type: application/octet-stream
+X-TyChat-Filename: <URL 编码的文件名>
+Content-Length: <字节数>
+
+<原始文件字节>
+```
+
+成功返回：
+
+```json
+{
+  "id": "f_01a26f...",
+  "name": "报告.docx",
+  "size": 12345,
+  "sha256": "9f86d081884c7d65...",
+  "mime": "application/octet-stream"
+}
+```
+
+失败返回 `{ "error": "too_large" | "unauthorized" | "bad_request" }` 与对应 HTTP 状态码。
+
+### 5.5.4 下载
+
+```
+GET /api/files/<id>
+Authorization: Bearer <token>
+```
+
+返回文件字节，带 `Content-Disposition` 与 `Content-Type`。
+
+### 5.5.5 发送文件消息
+
+上传拿到 `id` 后，用普通的 `chat.send` 发一条 `kind` 为 `file` 的消息：
+
+```json
+{
+  "type": "chat.send",
+  "to": "#general",
+  "body": {
+    "kind": "file",
+    "file": {
+      "id": "f_01a26f...",
+      "name": "报告.docx",
+      "size": 12345,
+      "mime": "application/octet-stream",
+      "sha256": "9f86d081884c7d65..."
+    }
+  }
+}
+```
+
+接收方收到后点击附件，用 `GET /api/files/<id>` 下载。
+
+### 5.5.6 限制
+
+| 项 | 值 |
+|---|---|
+| 单文件上限 | 200 MiB |
+| 允许类型 | 不限（内网自用） |
+| 存储位置 | Hub 数据目录下的 `files/` |
+| 清理 | 不做自动清理，由管理员手动删 |
+
+---
+
 ## 6. 数据模型
 
 服务端 SQLite（`%APPDATA%\TYChat\data\tychat.db`，WAL 模式）：
