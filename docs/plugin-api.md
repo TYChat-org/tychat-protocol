@@ -1,0 +1,273 @@
+# XPR 插件 API 契约 v1（已冻结）
+
+> 状态：**FROZEN · apiVersion = 1**（2026-12-14）
+> 代码中的常量唯一出处：`shared/plugin-api.h`。本文件与它逐字对应，任何不一致都算 bug。
+> 变更规则：改名 / 删除 / 语义变化 → 必须递增 `XPR_API_VERSION`；**新增**方法或事件可在 v1 内兼容发布。
+
+---
+
+## 0. 契约总览
+
+```
+主程序（内核 XPR）
+   │  ① 静态声明   plugin.json 的 contributes / permissions / subscriptions
+   │  ② 单向通知   host → plugin：host.event / host.welcome / host.shutdown / host.ping
+   │  ③ 请求响应   plugin → host：host.log / chat.sendAsUser / ui.panel.update …
+   ▼
+插件进程（NDJSON over stdin/stdout）
+```
+
+### 0.1 通道规则（写死，不得变通）
+
+| 规则 | 说明 |
+|---|---|
+| 编码 | 一行一个 UTF-8 JSON 对象，`\n` 分隔（NDJSON） |
+| 通道 | `stdin` = host→plugin，`stdout` = plugin→host |
+| stdout 纪律 | **只允许**出现协议帧。人类可读日志必须走 `stderr` |
+| stderr | 内核逐行收进日志，最多保留 2000 行，不解析 |
+| 非 JSON 行 | 在 `stdout` 上出现时当日志收录，不判错（容忍不听话的插件） |
+| 单行上限 | 1 MiB，超限断开连接并记 `Failed` |
+| 编码版本 | `"jsonrpc": "2.0"` 必填 |
+
+### 0.2 执行模型（P0-4 结论）
+
+| 机制 | 模型 | 预算 | 失败处理 |
+|---|---|---|---|
+| 事件 `host.event` | **异步投递**，不等回包 | 主线程只入队，< 1 ms | 队列积压丢最旧 + 记 `plugin.error` |
+| 管道 `host.pipeline.invoke` | **同步** | 单插件 16 ms 硬超时 | 超时按 `pass` 放行 + 熔断计数 |
+| 请求 `plugin → host` | 异步，带超时 | 默认 10 s | 超时回 `-32001` |
+
+> **红线：任何在内核主线程上等待插件回包的代码路径都是 bug。**
+
+---
+
+## 1. 方法表（RPC）
+
+### 1.1 plugin → host（插件发起）
+
+| 方法 | 权限 | params | result | 说明 |
+|---|---|---|---|---|
+| `plugin.hello` | — | `{apiVersion:int, pluginVersion:string}` | `host.welcome` 由内核回发 | **握手唯一入口**，必须在进程启动后 5 s 内发出 |
+| `host.log` | — | `{level:"debug"\|"info"\|"warn"\|"error", message:string}` | `{}` | 写入内核日志 |
+| `host.notify` | `notify` | `{title:string, body:string}` | `{}` | 桌面通知 |
+| `conv.list` | `chat.read` | `{}` | `{conversations:[...]}` | 会话列表，字段见 §5 |
+| `chat.history` | `chat.read` | `{conversationId:string, before?:int, limit?:int}` | `{messages:[...]}` | 历史消息 |
+| `chat.sendAsUser` | `chat.sendAsUser` | `{conversationId:string, text:string}` | `{id:string, seq:int}` | **代用户发消息**：默认不授予，见 §4.2 |
+| `ui.statusbar.set` | — | `{slot:"statusbar.left"\|"statusbar.right", text:string, ttlMs?:int}` | `{}` | 状态栏文本 |
+| `ui.panel.update` | — | `{panelId:string, kind:"html"\|"kv", ...}` | `{}` | 刷新自己的面板，schema 见 §6.2 |
+| `host.config.get` | — | `{key:string}` | `{value:any}` | 插件私有配置（`QSettings: plugins/<id>/`） |
+| `host.config.set` | — | `{key:string, value:any}` | `{}` | 写插件私有配置 |
+| `host.storage.get` | `fs.read:appdata` | `{key:string}` | `{value:any}` | 私有 KV 存储 |
+| `host.storage.set` | `fs.write:appdata` | `{key:string, value:any}` | `{}` | 私有 KV 存储 |
+| `host.stop` | — | `{}` | `{}` | 请求内核停止自己（优雅退出） |
+
+### 1.2 host → plugin（内核发起）
+
+| 方法 | 类型 | params | 说明 |
+|---|---|---|---|
+| `host.welcome` | 通知 | `{apiVersion:int, pluginId:string, permissions:[string], capabilities:[string], slots:[string]}` | 握手成功回执；收到后插件可开始发请求 |
+| `host.event` | 通知 | `{topic:string, payload:object, ts:int}` | 订阅事件推送，payload 见 §2 |
+| `host.pipeline.invoke` | **请求** | `{stage:"inbound"\|"outbound", message:object}` | 管道中间件；**必须 16 ms 内返回** |
+| `host.ui.action` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户点了插件贡献的按钮；返回 `{}` 或 `{insertText:string}` |
+| `host.ping` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
+| `host.shutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
+
+### 1.3 管道返回值（`host.pipeline.invoke` 的 result）
+
+```jsonc
+{ "action": "pass" }                        // 不处理，交给下一个中间件
+{ "action": "drop" }                        // 丢弃这条消息
+{ "action": "replace", "message": {...} }   // 替换消息（必须含 id/conversationId/text）
+```
+
+### 1.4 错误码
+
+| code | 含义 |
+|---|---|
+| `-32600` | 非法请求（不是合法 JSON-RPC 对象） |
+| `-32601` | 方法不存在或不支持 |
+| `-32602` | 参数错误（缺字段 / 类型不符） |
+| `-32001` | 超时 |
+| `-32003` | 权限不足（`data.required` 给出所需权限名） |
+| `-32004` | 状态不允许（如未 Ready 就调 `chat.history`） |
+| `-32005` | 资源不存在（会话 / 面板 / key） |
+
+---
+
+## 2. 事件表（host → plugin）
+
+订阅方式：`plugin.json` 的 `subscriptions: ["chat.message.inbound", ...]`。
+**未订阅的主题不会发送**。payload 是白名单投影，不是协议 body 的直接透传（P1-4）。
+
+| topic | payload 字段 |
+|---|---|
+| `app.ready` | `{}` |
+| `conn.state` | `state` (string) |
+| `auth.ok` | `user` `{id,name}` |
+| `conv.created` | `conversation` `{id,kind,title,lastSeq}` |
+| `conv.updated` | `conversation` 同上 + `unread` (int) |
+| `conv.opened` | `conversationId` (string) |
+| `presence.changed` | `users` `[{id,name,online}]` |
+| `chat.message.inbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` |
+| `chat.message.outbound` | `message` 同上（`seq` 可能为 0） |
+| `chat.message.acked` | `id` (string), `seq` (int) |
+| `file.uploaded` | `file` `{name,size,sha256}` |
+| `theme.changed` | `mode` (`"light"`\|`"dark"`) |
+| `plugin.error` | `pluginId` (string), `code` (string), `message` (string) |
+
+---
+
+## 3. 槽位表（UI，v1 只开 6 个）
+
+槽位名**一旦发布不可改名**（改名 = 破坏性变更）。新增槽位不算破坏。
+
+| slot | 位置 | 允许的贡献 | 渲染器 |
+|---|---|---|---|
+| `menu.services` | 顶部「服务」菜单 | 菜单项 | 原生菜单 |
+| `menu.tray` | 托盘右键菜单 | 菜单项 | 原生菜单 |
+| `tabs.right` | 右侧标签页 | 面板 | `html` / `kv` / `builtin.manager` / `log` |
+| `statusbar.left` | 底部状态栏左 | 纯文本 | 原生标签 |
+| `statusbar.right` | 底部状态栏右 | 纯文本 | 原生标签 |
+| `chat.composer.toolbar` | 输入框工具条 | 按钮 | 原生按钮 |
+
+---
+
+## 4. 权限表
+
+### 4.1 权限清单
+
+| 权限 | 说明 | 默认 |
+|---|---|---|
+| `fs.read:plugin` | 读自身插件目录 | **授予** |
+| `fs.read:appdata` | 读 `%APPDATA%/TYChat/plugins/<id>/` | 授予 |
+| `fs.write:appdata` | 写上述目录 | 声明后授予 |
+| `net.listen:<port>` | 监听端口，`*` 表示任意 | 需授权 |
+| `net.connect` | 主动外连 | 需授权 |
+| `chat.read` | 读会话与历史 | 需授权 |
+| `chat.sendAsUser` | 以用户身份发消息 | **不授予**，见 4.2 |
+| `notify` | 桌面通知 | 需授权 |
+| `process.spawn` | 启动子进程 | 需授权 |
+| `clipboard` | 读写剪贴板 | 需授权 |
+
+### 4.2 `chat.sendAsUser` 安全约定
+
+- 默认**不授予**，用户必须在插件面板里显式勾选。
+- 授予后发出的每条消息**必须**带 `via: "<pluginId>"`，主程序渲染「由 XX 插件代发」角标。
+- Hub 落库时记录 `via` 列，不可被插件伪造或省略（内核强制注入）。
+- 未授予时调用 → `-32003`，`data.required = "chat.sendAsUser"`。
+
+---
+
+## 5. 数据结构（插件可见字段白名单）
+
+> 只有下表字段对插件可见。协议新增字段**不会**自动出现在插件侧，必须由投影层显式加入。
+
+**conversation**
+
+```jsonc
+{ "id": "group:dev", "kind": "group|dm", "title": "研发部", "lastSeq": 128, "unread": 2 }
+```
+
+**message**
+
+```jsonc
+{ "id": "0190...", "conversationId": "group:dev", "senderId": "u_1",
+  "senderName": "张三", "text": "hi", "seq": 128, "at": 1700000000000, "via": "hub" }
+```
+
+---
+
+## 6. 面板契约
+
+### 6.1 静态声明
+
+```jsonc
+"contributes": {
+  "panels": [{ "id": "hub.panel", "slot": "tabs.right", "title": "服务端",
+               "renderer": "html", "file": "panel.html" }]
+}
+```
+
+`renderer: "kv"` 不需要 `file`；`builtin.manager` 由内核注册。
+
+### 6.2 动态更新（`ui.panel.update`）
+
+```jsonc
+// kind = "html"：整段 HTML，主程序用 QTextBrowser 渲染（无 JS）
+{ "panelId": "hub.panel", "kind": "html", "html": "<b>运行中</b>" }
+
+// kind = "kv"：只有键值行，主程序渲染成表格
+{ "panelId": "hub.panel", "kind": "kv",
+  "rows": [ { "label": "监听端口", "value": "8418", "level": "info" },
+            { "label": "连接数",   "value": "3",    "level": "ok"   } ] }
+```
+
+`level` ∈ `info` / `ok` / `warn` / `error`。
+
+**推送时机**：面板首次可见时内核发 `host.panel.pull`，插件再回 `ui.panel.update`。
+**禁止**在 `Ready` 阶段主动推——N 个插件同时推 HTML 会让启动肉眼可见地卡。
+
+---
+
+## 7. 示例插件骨架（Node，零依赖）
+
+```jsonc
+// ExPlugin/pingpong/plugin.json
+{
+  "apiVersion": 1,
+  "id": "pingpong",
+  "name": "乒乓",
+  "version": "1.0.0",
+  "runtime": { "type": "process", "entry": "node.exe", "args": ["main.js", "--host-bridge"], "stdio": "rpc" },
+  "permissions": ["chat.read", "chat.sendAsUser"],
+  "subscriptions": ["chat.message.inbound"]
+}
+```
+
+```js
+// ExPlugin/pingpong/main.js —— 只依赖 node 内置模块
+const readline = require('node:readline');
+
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
+const rl = readline.createInterface({ input: process.stdin });
+
+rl.on('line', (line) => {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+  if (msg.method === 'host.welcome') return;
+
+  if (msg.method === 'host.event' && msg.params.topic === 'chat.message.inbound') {
+    const m = msg.params.payload.message;
+    if (m.text === '!ping') {
+      send({ jsonrpc: '2.0', id: 'r1', method: 'chat.sendAsUser',
+             params: { conversationId: m.conversationId, text: 'pong' } });
+    }
+  }
+  if (msg.id && msg.method === 'host.ping') {
+    send({ jsonrpc: '2.0', id: msg.id, result: {} });
+  }
+});
+
+send({ jsonrpc: '2.0', id: 'hello', method: 'plugin.hello',
+       params: { apiVersion: 1, pluginVersion: '1.0.0' } });
+```
+
+---
+
+## 8. 版本与兼容
+
+| 规则 | 说明 |
+|---|---|
+| 插件声明 | `apiVersion` 整数；缺失按 1 处理并标记 legacy（无 RPC 通道） |
+| 内核拒绝 | `apiVersion > XPR_API_VERSION` → 拒绝并提示升级客户端 |
+| v1 内兼容 | 只允许**新增**方法、事件、槽位、权限 |
+| 破坏性变更 | 改名 / 删除 / 改语义 → 递增 `XPR_API_VERSION`，至少保留一个大版本的兼容层 |
+| legacy 插件 | 不握手 → `Legacy` 状态：进程可用、无 RPC、无事件、无管道 |
+
+---
+
+## 9. 变更记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| v1 | 2026-12-14 | 首次冻结：13 个事件、6 个槽位、10 个权限、16 个 RPC 方法、7 个错误码 |
