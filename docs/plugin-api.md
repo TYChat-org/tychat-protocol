@@ -80,7 +80,27 @@
 { "action": "replace", "message": {...} }   // 替换消息（必须含 id/conversationId/text）
 ```
 
-### 1.4 错误码
+### 1.4 实现状态（2026-12-14 审计）
+
+契约与实现逐条核对结果：
+
+| 方法 | 方向 | 状态 |
+|---|---|---|
+| `plugin.hello` | →host | ✅ 内核校验 apiVersion 并回 `host.welcome` |
+| `host.log` / `host.notify` | →host | ✅ |
+| `conv.list` / `chat.history` / `chat.sendAsUser` | →host | ✅ |
+| `ui.statusbar.set` / `ui.panel.update` | →host | ✅ |
+| `host.config.get/set` / `host.storage.get/set` | →host | ✅ |
+| `host.stop` | →host | ✅ |
+| `host.welcome` / `host.event` / `host.shutdown` | host→ | ✅ |
+| `host.pipeline.invoke` | host→ | ✅（M4，单插件 80 ms 超时按 pass 放行） |
+| **`host.ping`** | host→ | ✅（M5 起每 30 s 对 Ready 插件发一次，2 s 无响应记「失联」日志） |
+| **`host.panel.pull`** | host→ | ❌ **未实现**：面板首次可见时主动拉数据，留 M3.5 |
+| **`host.ui.action`** | host→ | ❌ **未实现**：`chat.composer.toolbar` 槽位未接入，留 M3.5 |
+
+未实现的方法请求会得到 `-32601`，插件应按「不支持」处理，不要重试。
+
+### 1.5 错误码
 
 | code | 含义 |
 |---|---|
