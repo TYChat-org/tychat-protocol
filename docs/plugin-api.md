@@ -134,6 +134,17 @@
 
 ## 4. 权限表
 
+### 4.0 权限模式（`permissionsMode`）
+
+清单可声明两档策略：
+
+| 值 | 行为 |
+|---|---|
+| `advisory`（默认） | 未声明的权限**只记录不拦截**，写日志并在面板留痕，供存量插件过渡 |
+| `strict` | 未声明的权限直接返回 `-32003`，`error.data` 里给出 `required` 权限名 |
+
+M4 起真正受控的方法：`host.notify` / `conv.list` / `chat.history` / `chat.sendAsUser` / `host.storage.get|set`。
+
 ### 4.1 权限清单
 
 | 权限 | 说明 | 默认 |
