@@ -58,14 +58,14 @@ inline constexpr const char *kPluginError = "plugin.error";
 /* ===========================================================================
  * UI 槽位（v1 只开这 6 个；槽位名一旦发布不可改名）
  * =========================================================================== */
-namespace slots {
+namespace slotIds {
 inline constexpr const char *kMenuServices = "menu.services";
 inline constexpr const char *kMenuTray = "menu.tray";
 inline constexpr const char *kTabsRight = "tabs.right";
 inline constexpr const char *kStatusBarLeft = "statusbar.left";
 inline constexpr const char *kStatusBarRight = "statusbar.right";
 inline constexpr const char *kComposerToolbar = "chat.composer.toolbar";
-} // namespace slots
+} // namespace slotIds
 
 /* ===========================================================================
  * 权限（plugin.json 的 permissions 数组）
