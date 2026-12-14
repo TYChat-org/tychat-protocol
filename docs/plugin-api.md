@@ -211,6 +211,10 @@
 
 ## 7. 示例插件骨架（Node，零依赖）
 
+> 下面是最小骨架。**实际开发建议直接用 SDK**：`sdk/node/xpr.cjs` 封装了握手、事件、
+> RPC、超时与回包，插件作者不用碰管道与帧（详见 `sdk/node/README.md`）。
+> 裸协议写法的价值是「协议只有这些，没有魔法」。
+
 ```jsonc
 // ExPlugin/pingpong/plugin.json
 {
@@ -254,7 +258,34 @@ send({ jsonrpc: '2.0', id: 'hello', method: 'plugin.hello',
 
 ---
 
-## 8. 版本与兼容
+## 8. JavaScript SDK
+
+`sdk/node/xpr.cjs` 是零依赖单文件 SDK，提供与 C++ 插件等价的能力，但不依赖 ABI：
+
+```js
+const { connect } = require('./xpr.cjs');
+const host = connect();                       // 自动握手
+
+host.on('chat.message.inbound', (p) => {      // 订阅（需清单声明）
+  if (p.message.text === '!ping') host.chat.send(p.message.conversationId, 'pong');
+});
+```
+
+| SDK 调用 | 对应方法 |
+|---|---|
+| `host.chat.send` / `.history` | `chat.sendAsUser` / `chat.history` |
+| `host.conv.list` | `conv.list` |
+| `host.notify` | `host.notify` |
+| `host.ui.statusbar` / `.panel` | `ui.statusbar.set` / `ui.panel.update` |
+| `host.config.*` / `host.store.*` | `host.config.*` / `host.storage.*` |
+| `host.log.*` / `host.trace` | `host.log` / 只写 stderr |
+| `host.request` | 任意方法的底层出口 |
+
+**脚本必须是 `.cjs`**：项目根 `package.json` 声明了 `"type": "module"`，`.js` 会被当 ESM。
+
+---
+
+## 9. 版本与兼容
 
 | 规则 | 说明 |
 |---|---|
@@ -266,9 +297,10 @@ send({ jsonrpc: '2.0', id: 'hello', method: 'plugin.hello',
 
 ---
 
-## 9. 变更记录
+## 10. 变更记录
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1 | 2026-12-14 | 首次冻结：13 个事件、6 个槽位、10 个权限、16 个 RPC 方法、7 个错误码 |
 | v1（M2 实现） | 2026-12-14 | 内核侧已实现 1.1 节的 12 个方法；`ui.panel.update` 目前只暂存数据（渲染在 M3）；权限只记录不拦截（M4 强制） |
+| v1（M6 SDK） | 2026-12-14 | 新增 `sdk/node/xpr.cjs`，JS 插件可直接用 `host.chat.send` 等语义化调用；脚本须为 `.cjs` |
