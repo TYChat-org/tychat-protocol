@@ -60,6 +60,12 @@
 | `host.storage.get` | `fs.read:appdata` | `{key:string}` | `{value:any}` | 私有 KV 存储 |
 | `host.storage.set` | `fs.write:appdata` | `{key:string, value:any}` | `{}` | 私有 KV 存储 |
 | `host.stop` | — | `{}` | `{}` | 请求内核停止自己（优雅退出） |
+| `host.file.service` | `file.transfer` | `{}` | `{host,port,token,maxSize}` 或 `{}` | 文件服务会话参数（契约见 [file-transfer-contract.md](file-transfer-contract.md)） |
+| `host.file.pickOpen` | `file.transfer` | `{}` | `{path}` 或 `{cancelled:true}` | 宿主弹选择文件对话框 |
+| `host.file.pickSave` | `file.transfer` | `{suggestedName?}` | `{path}` 或 `{cancelled:true}` | 宿主弹保存文件对话框 |
+| `host.file.sendAsMessage` | `file.transfer` | `{conversationId, file}` | `{id}` | 发送 `kind=file` 文件消息 |
+| `host.file.upload` | `file.transfer` | `{path}` | `{ok:true, meta}` / 错误 | 宿主代理上传（内置 `FileClient` 完成，进度走 `file.progress`） |
+| `host.file.download` | `file.transfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | 宿主代理下载（内置 `FileClient` 完成） |
 
 ### 1.2 host → plugin（内核发起）
 
@@ -132,6 +138,7 @@
 | `chat.message.outbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
 | `chat.message.acked` | `id` (string), `seq` (int) | ❌ 未实现（内核无发布点） |
 | `file.uploaded` | `file` `{name,size,sha256}` | ❌ 未实现（内核无发布点） |
+| `file.progress` | `{kind:"upload"\|"download", sent?, received?, total}` | ✅ 已发布（MainWindow，文件传输进度） |
 | `theme.changed` | `mode` (`"light"`\|`"dark"`) | ❌ 未实现（内核无发布点） |
 | `plugin.error` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
 
@@ -185,6 +192,7 @@
 | `notify` | 桌面通知 | 需授权 |
 | `process.spawn` | 启动子进程 | 需授权 |
 | `clipboard` | 读写剪贴板 | 需授权 |
+| `file.transfer` | 文件传输：`host.file.*` 全部方法（含拿到文件服务 token） | 需授权；可读写服务端全部文件 |
 
 > **强制范围说明（2026-12-16 对齐实现）**：内核只对经过 RPC 的受控方法做 fail-closed 拦截
 > （`chat.read` / `chat.sendAsUser` / `notify` / `fs.read:appdata` / `fs.write:appdata` 等，

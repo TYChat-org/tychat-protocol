@@ -51,6 +51,7 @@ inline constexpr const char *kMessageInbound = "chat.message.inbound";
 inline constexpr const char *kMessageOutbound = "chat.message.outbound";
 inline constexpr const char *kMessageAcked = "chat.message.acked";
 inline constexpr const char *kFileUploaded = "file.uploaded";
+inline constexpr const char *kFileProgress = "file.progress";
 inline constexpr const char *kThemeChanged = "theme.changed";
 inline constexpr const char *kPluginError = "plugin.error";
 } // namespace events
@@ -81,6 +82,8 @@ inline constexpr const char *kChatSendAsUser = "chat.sendAsUser";
 inline constexpr const char *kNotify = "notify";
 inline constexpr const char *kProcessSpawn = "process.spawn";
 inline constexpr const char *kClipboard = "clipboard";
+/** 使用文件传输：host.file.* 全部方法 + 读取文件服务会话参数 */
+inline constexpr const char *kFileTransfer = "file.transfer";
 } // namespace permissions
 
 /* ===========================================================================
@@ -101,6 +104,14 @@ inline constexpr const char *kHostConfigSet = "host.config.set";
 inline constexpr const char *kHostStorageGet = "host.storage.get";
 inline constexpr const char *kHostStorageSet = "host.storage.set";
 inline constexpr const char *kHostStop = "host.stop";
+
+// 文件传输（宿主代理 host.file.*）：会话参数 / 文件对话框 / 发送文件消息 / 代理传输
+inline constexpr const char *kHostFileService = "host.file.service";
+inline constexpr const char *kHostFilePickOpen = "host.file.pickOpen";
+inline constexpr const char *kHostFilePickSave = "host.file.pickSave";
+inline constexpr const char *kHostFileSendAsMessage = "host.file.sendAsMessage";
+inline constexpr const char *kHostFileUpload = "host.file.upload";
+inline constexpr const char *kHostFileDownload = "host.file.download";
 
 // host → plugin
 inline constexpr const char *kHostWelcome = "host.welcome";
