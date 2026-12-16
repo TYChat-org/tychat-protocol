@@ -1,0 +1,126 @@
+# .xprplugin 单文件格式（v1）
+
+> 用途：把一个插件目录（`plugin.json` + 文件）打成一个文件，便于分发、校验、安装。
+> 打包器：`sdk/node/xprpack.cjs`（Node 脚本，零依赖）
+> 读取方：主程序 `PluginPackage`（安装插件时解包到 `ExPlugin\<id>\`）
+
+```
+.xprplugin 文件
+├── 384 字节头部（固定大小，见下）
+└── payload（zlib 压缩的归档，长度 = payloadSize）
+```
+
+所有多字节整数均为**小端**（little-endian）。
+
+---
+
+## 1. 头部（384 字节）
+
+| 偏移 | 长度 | 字段 | 说明 |
+|---:|---:|---|---|
+| 0 | 8 | `magic` | `"XPRPLUG\0"`（7 字节 ASCII + NUL） |
+| 8 | 4 | `formatVersion` | 格式版本，当前 = `1` |
+| 12 | 4 | `headerSize` | 头部字节数，固定 = `384` |
+| 16 | 4 | `flags` | 保留位，必须为 `0` |
+| 20 | 4 | `archiveSize` | 解压后的归档字节数（用于 `qUncompress` 预分配） |
+| 24 | 4 | `payloadOffset` | payload 起始偏移，固定 = `384` |
+| 28 | 8 | `payloadSize` | payload 字节数 |
+| 36 | 32 | `payloadSha256` | **payload** 的 SHA-256（压缩后数据的哈希） |
+| 68 | 4 | `archiveVersion` | 归档内部版本，当前 = `1` |
+| 72 | 64 | `pluginId` | 插件 id，UTF-8，NUL 填充 |
+| 136 | 64 | `pluginName` | 插件名称，UTF-8，NUL 填充 |
+| 200 | 32 | `pluginVersion` | 版本号，UTF-8，NUL 填充 |
+| 232 | 32 | `manifestSha256` | `plugin.json` **原始字节**的 SHA-256 |
+| 264 | 4 | `fileCount` | 归档内文件数（不含目录） |
+| 268 | 4 | `headerCrc32` | 对偏移 `0..267` 字节（即本字段之前全部头部）计算的 CRC-32 |
+| 272 | 112 | `reserved` | 保留区，必须全 `0`；读取方必须忽略其内容 |
+
+**保留区说明**：`272..383` 共 112 字节留给后续版本（签名、压缩算法标记、时间戳等），
+`16..19` 的 `flags` 和 `68..71` 之外的零散位也保留。v1 读取方不解释这些字节。
+
+校验顺序（读取方）：
+
+1. 文件大小 ≥ 384 → 否则拒绝
+2. `magic` 匹配、`formatVersion == 1`、`headerSize == 384`、`payloadOffset == 384` → 否则拒绝
+3. `headerCrc32` 匹配偏移 `0..267` → 否则拒绝
+4. `payloadOffset + payloadSize <= 文件大小` → 否则拒绝
+5. `payload` 的 SHA-256 == `payloadSha256` → 否则拒绝
+6. 解压得到 `archiveSize` 字节 → 否则拒绝
+
+---
+
+## 2. 归档（解压后的 payload）
+
+zlib 压缩（RFC 1950，即 Node `zlib.deflateSync` 默认输出、去掉 Qt `qCompress` 的 4 字节前缀）。
+
+解压后是 `XARCH1` 归档：
+
+```
+magic       8 字节  "XARCH1\0\0"
+entryCount  4 字节  uint32 小端（== 头部 fileCount）
+```
+
+随后是 `entryCount` 个条目，顺序排列、无填充：
+
+| 字段 | 长度 | 说明 |
+|---|---:|---|
+| `pathLen` | 2 | uint16 小端，路径字节数（1..1024） |
+| `path` | `pathLen` | UTF-8 相对路径，`/` 分隔，必须指向文件 |
+| `dataSize` | 4 | uint32 小端 |
+| `data` | `dataSize` | 文件原始字节 |
+
+### 路径约束（打包器与读取方都要检查）
+
+- 非空，≤ 1024 字节，合法 UTF-8
+- 不得以 `/` 开头、不得含 `\`、不得含 `:`（盘符）
+- 按 `/` 分段后不得出现 `.` 或 `..`
+- 同一路径不得重复
+- 不允许出现在父路径被文件占用的冲突（`a` 是文件又有 `a/b`）
+
+### 必需文件
+
+- `plugin.json` 必须在归档中
+- 其原始字节的 SHA-256 必须等于头部的 `manifestSha256`
+- 其中 `id` 必须等于头部的 `pluginId`
+- 把它解出来放在 `ExPlugin\<id>\plugin.json`
+
+---
+
+## 3. 安装语义
+
+1. 全量校验通过前，**不写任何正式目录**
+2. 解包到 staging 目录（`ExPlugin\.staging-<rand>\`），逐个文件写
+3. 校验通过后，若 `ExPlugin\<id>` 已存在：询问覆盖；覆盖时先备份到 `ExPlugin\.backups\`（由面板逻辑负责），再替换
+4. 失败时删除 staging，不留半成品
+
+---
+
+## 4. 打包器用法
+
+```powershell
+# 打一个插件目录（输出 <目录名>.xprplugin）
+node sdk\node\xprpack.cjs path\to\plugin
+
+# 指定输出
+node sdk\node\xprpack.cjs path\to\plugin -o dist\MyPlugin.xprplugin
+
+# 查看一个包的信息
+node sdk\node\xprpack.cjs --info dist\MyPlugin.xprplugin
+```
+
+打包器规则：
+
+- 读取 `<dir>\plugin.json`，提取 `id` / `name` / `version`
+- 递归收集文件，**跳过**：以 `.` 开头的目录/文件（如 `.git`、`.backups`）、`settings\`（插件运行期数据，不能打进包）
+- 路径统一成 `/` 分隔
+- 先校验路径约束、必需文件、id 合法，再压缩
+- 头部的 `payloadSha256` 是**压缩后** payload 的哈希；`manifestSha256` 是 `plugin.json` 原始字节的哈希
+- 输出文件权限：普通文件
+
+---
+
+## 5. 版本演进
+
+- `formatVersion` 只增不改：v2 改动必须保持 v1 可读，或主程序明确拒绝并提示升级
+- 新增字段优先占用 `reserved` 区，`headerSize` 保持 384
+- 读取方遇到未知 `flags` 位 → 忽略（向前兼容）
