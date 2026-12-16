@@ -7,7 +7,7 @@
 ```
 .xprplugin 文件
 ├── 384 字节头部（固定大小，见下）
-└── payload（zlib 压缩的归档，长度 = payloadSize）
+└── payload（加密 + zlib 压缩的归档，长度 = payloadSize）
 ```
 
 所有多字节整数均为**小端**（little-endian）。
@@ -21,7 +21,7 @@
 | 0 | 8 | `magic` | `"XPRPLUG\0"`（7 字节 ASCII + NUL） |
 | 8 | 4 | `formatVersion` | 格式版本，当前 = `1` |
 | 12 | 4 | `headerSize` | 头部字节数，固定 = `384` |
-| 16 | 4 | `flags` | 位标记：**bit0** = 插件类型（`0` = 客户端插件，`1` = 服务端插件）；其余位保留为 `0` |
+| 16 | 4 | `flags` | 位标记：**bit0** = 插件类型（`0` = 客户端插件，`1` = 服务端插件）；**bit1** = payload 加密（`1` = AES-256-CBC）；其余位保留为 `0` |
 | 20 | 4 | `archiveSize` | 解压后的归档字节数（用于 `qUncompress` 预分配） |
 | 24 | 4 | `payloadOffset` | payload 起始偏移，固定 = `384` |
 | 28 | 8 | `payloadSize` | payload 字节数 |
@@ -36,7 +36,7 @@
 | 272 | 112 | `reserved` | 保留区，必须全 `0`；读取方必须忽略其内容 |
 
 **保留区说明**：`272..383` 共 112 字节留给后续版本（签名、时间戳等）；
-`flags` 除 bit0 以外的位和 `reserved` 之外的零散位也保留，v1 读取方必须忽略。
+`flags` 除 bit0/bit1 以外的位和 `reserved` 之外的零散位也保留，v1 读取方必须忽略。
 
 校验顺序（读取方）：
 
@@ -45,11 +45,36 @@
 3. `headerCrc32` 匹配偏移 `0..267` → 否则拒绝
 4. `payloadOffset + payloadSize <= 文件大小` → 否则拒绝
 5. `payload` 的 SHA-256 == `payloadSha256` → 否则拒绝
-6. 解压得到 `archiveSize` 字节 → 否则拒绝
+6. 若 `flags` bit1 = 1：先解密 `payload`（见 §2.1），失败则拒绝
+7. zlib 解压得到 `archiveSize` 字节 → 否则拒绝
 
 ---
 
-## 2. 归档（解压后的 payload）
+## 2. payload 与归档
+
+### 2.1 payload 加密（`flags` bit1）
+
+`flags` bit1 = 1 时，`payload` 的结构是：
+
+```
+IV（16 字节，随机） ‖ AES-256-CBC( PKCS7( zlib_archive ) )
+```
+
+| 项 | 规则 |
+|---|---|
+| 算法 | AES-256-CBC，PKCS7 填充 |
+| 密钥 | `SHA-256( UTF-8("TYChat/XPRPLUG/v1/7f3a9c2e5b1d4f80") )`，32 字节（打包器与读取方内置同一口令） |
+| IV | 每次打包随机生成，放在 payload 最前面 16 字节 |
+| `payloadSha256` | 对**整段 payload（含 IV 的密文）**计算 |
+| `archiveSize` | 解密 + 解压后归档的字节数 |
+| 失败 | 哈希不符/解密失败 → 拒绝该包 |
+
+> **这是混淆级保护**：密钥内置在打包器与读取方里，目的是让 `.xprplugin` 不能被普通压缩软件 / 文本工具
+> 直接打开查看内容（让人拿到文件也看不出目录结构和明文），**不是**对抗逆向的安全边界。
+
+`flags` bit1 = 0 是旧包（未加密，payload 直接是 zlib 流），读取方仍必须兼容。
+
+### 2.2 归档（解密 + 解压后的内容）
 
 zlib 压缩（RFC 1950，即 Node `zlib.deflateSync` 默认输出、去掉 Qt `qCompress` 的 4 字节前缀）。
 
@@ -116,7 +141,8 @@ node sdk\node\xprpack.cjs --info dist\MyPlugin.xprplugin
 - 递归收集文件，**跳过**：以 `.` 开头的目录/文件（如 `.git`、`.backups`）、`settings\`（插件运行期数据，不能打进包）
 - 路径统一成 `/` 分隔
 - 先校验路径约束、必需文件、id 合法，再压缩
-- 头部的 `payloadSha256` 是**压缩后** payload 的哈希；`manifestSha256` 是所选清单原始字节的哈希
+- 压缩后**默认加密**（AES-256-CBC，`flags` bit1=1）；加 `--no-encrypt` 可输出未加密的旧式包
+- 头部的 `payloadSha256` 是**最终 payload**（加密后的密文；未加密时是 zlib 流）的哈希；`manifestSha256` 是所选清单原始字节的哈希
 - 输出文件权限：普通文件
 
 ---
