@@ -152,3 +152,21 @@ node sdk\node\xprpack.cjs --info dist\MyPlugin.xprplugin
 - `formatVersion` 只增不改：v2 改动必须保持 v1 可读，或主程序明确拒绝并提示升级
 - 新增字段优先占用 `reserved` 区，`headerSize` 保持 384
 - 读取方遇到未知 `flags` 位 → 忽略（向前兼容）
+
+---
+
+## 6. .zipx 插件集合
+
+`.zipx` 是一个**标准 ZIP 文件**（只是扩展名不同），用来一次分发多个 `.xprplugin`。
+
+| 项 | 规则 |
+|---|---|
+| 文件 | 标准 zip；zip 内**任意层级**的 `*.xprplugin` 都会被视为插件包，其余文件忽略 |
+| 创建 | 官方插件安装管理器的「导出 .zipx 集合…」：把插件库（`PluginLibrary\`）里保留的原始 `.xprplugin` 全部打进 zip |
+| 导入 | 管理器的「导入 .zipx 集合…」：逐个校验（同一套头部/哈希/解密规则）后导入插件库（`PluginLibrary\<id>\` 明文目录 + `<id>.xprplugin` 原包） |
+| 静默 | `/zipx=<file.zipx>` 导入集合；`/export=<file.zipx>` 导出集合 |
+| 加密 | **`.zipx` 外层不加密**（标准 zip）；其中的每个 `.xprplugin` 仍按 §2.1 加密 |
+
+导入失败（某个包损坏/被改动）不会中断整个集合：其余包照常导入，失败项列在结果里。
+
+组合用法：`/zipx=<集合> /install=<id> /target=client|server /DIR=<TYChat 目录>` —— 先导入整个集合，再把指定插件装到目标。
