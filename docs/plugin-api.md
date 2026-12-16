@@ -34,7 +34,7 @@
 | 机制 | 模型 | 预算 | 失败处理 |
 |---|---|---|---|
 | 事件 `host.event` | **异步投递**，不等回包 | 主线程只入队，< 1 ms | 队列积压丢最旧 + 记 `plugin.error` |
-| 管道 `host.pipeline.invoke` | **同步** | 单插件 16 ms 硬超时 | 超时按 `pass` 放行 + 熔断计数 |
+| 管道 `host.pipeline.invoke` | **同步**（按优先级串行） | 单插件 80 ms（`kPipelinePluginTimeoutMs`）＋调用方总预算（outbound 120 ms） | 超时按 `pass` 放行；**无熔断计数**（未实现）；并发请求进入上限 4 的 FIFO 队列，满则立即回 `busy=true` 明确拒绝 |
 | 请求 `plugin → host` | 异步，带超时 | 默认 10 s | 超时回 `-32001` |
 
 > **红线：任何在内核主线程上等待插件回包的代码路径都是 bug。**
@@ -67,7 +67,7 @@
 |---|---|---|---|
 | `host.welcome` | 通知 | `{apiVersion:int, pluginId:string, permissions:[string], capabilities:[string], slots:[string]}` | 握手成功回执；收到后插件可开始发请求 |
 | `host.event` | 通知 | `{topic:string, payload:object, ts:int}` | 订阅事件推送，payload 见 §2 |
-| `host.pipeline.invoke` | **请求** | `{stage:"inbound"\|"outbound", message:object}` | 管道中间件；**必须 16 ms 内返回** |
+| `host.pipeline.invoke` | **请求** | `{stage:"inbound"\|"outbound", message:object}` | 管道中间件；单插件超时 80 ms（超出按 pass 放行） |
 | `host.ui.action` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户点了插件贡献的按钮；返回 `{}` 或 `{insertText:string}` |
 | `host.ping` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
 | `host.shutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
@@ -119,21 +119,23 @@
 订阅方式：`plugin.json` 的 `subscriptions: ["chat.message.inbound", ...]`。
 **未订阅的主题不会发送**。payload 是白名单投影，不是协议 body 的直接透传（P1-4）。
 
-| topic | payload 字段 |
-|---|---|
-| `app.ready` | `{}` |
-| `conn.state` | `state` (string) |
-| `auth.ok` | `user` `{id,name}` |
-| `conv.created` | `conversation` `{id,kind,title,lastSeq}` |
-| `conv.updated` | `conversation` 同上 + `unread` (int) |
-| `conv.opened` | `conversationId` (string) |
-| `presence.changed` | `users` `[{id,name,online}]` |
-| `chat.message.inbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` |
-| `chat.message.outbound` | `message` 同上（`seq` 可能为 0） |
-| `chat.message.acked` | `id` (string), `seq` (int) |
-| `file.uploaded` | `file` `{name,size,sha256}` |
-| `theme.changed` | `mode` (`"light"`\|`"dark"`) |
-| `plugin.error` | `pluginId` (string), `code` (string), `message` (string) |
+| topic | payload 字段 | 发布状态 |
+|---|---|---|
+| `app.ready` | `{}` | ❌ 未实现（内核无发布点） |
+| `conn.state` | `state` (string) | ✅ 已发布（MainWindow） |
+| `auth.ok` | `user` `{id,name}` | ✅ 已发布（MainWindow） |
+| `conv.created` | `conversation` `{id,kind,title,lastSeq}` | ✅ 已发布（MainWindow） |
+| `conv.updated` | `conversation` 同上 + `unread` (int) | ✅ 已发布（MainWindow） |
+| `conv.opened` | `conversationId` (string) | ❌ 未实现（内核无发布点） |
+| `presence.changed` | `users` `[{id,name,online}]` | ✅ 已发布（MainWindow） |
+| `chat.message.inbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
+| `chat.message.outbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
+| `chat.message.acked` | `id` (string), `seq` (int) | ❌ 未实现（内核无发布点） |
+| `file.uploaded` | `file` `{name,size,sha256}` | ❌ 未实现（内核无发布点） |
+| `theme.changed` | `mode` (`"light"`\|`"dark"`) | ❌ 未实现（内核无发布点） |
+| `plugin.error` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
+
+> 标注 ❌ 的主题可以写进 `subscriptions`，但目前永远不会收到事件。
 
 ---
 
@@ -184,12 +186,17 @@
 | `process.spawn` | 启动子进程 | 需授权 |
 | `clipboard` | 读写剪贴板 | 需授权 |
 
+> **强制范围说明（2026-12-16 对齐实现）**：内核只对经过 RPC 的受控方法做 fail-closed 拦截
+> （`chat.read` / `chat.sendAsUser` / `notify` / `fs.read:appdata` / `fs.write:appdata` 等，
+> 未授权回 `-32003` + `data.required`）。`fs.read:plugin`、`net.listen`、`net.connect`、
+> `process.spawn`、`clipboard` **目前只作声明与知情提示**——插件是独立进程，内核无法阻止
+> 它直接访问系统资源；确认框里已明确提示这一点。
+
 ### 4.2 `chat.sendAsUser` 安全约定
 
-- 默认**不授予**，用户必须在插件面板里显式勾选。
-- 授予后发出的每条消息**必须**带 `via: "<pluginId>"`，主程序渲染「由 XX 插件代发」角标。
-- Hub 落库时记录 `via` 列，不可被插件伪造或省略（内核强制注入）。
-- 未授予时调用 → `-32003`，`data.required = "chat.sendAsUser"`。
+- 默认**不授予**：信任确认框与「授权管理…」里 `chat.sendAsUser` 默认不勾选，必须由用户显式勾选。
+- **`via` 标记目前仅在客户端本地视图**：`HostCallbacks::sendMessage` 给本地消息渲染「由 XX 插件代发」角标；网络消息不携带 `via`，Hub 也不落库（跨端 `via` 字段与 Hub 落库**尚未实现，规划**）。
+- 未授予时调用 → `-32003`，`data.required = "chat.sendAsUser"`（已实现）。
 
 ---
 
@@ -201,10 +208,11 @@
 
 | 情形 | 行为 |
 |---|---|
-| 从未确认过 | 弹框，按钮「信任并启动 / 取消」 |
+| 从未确认过 | 弹框，**逐项勾选权限**（`chat.sendAsUser` 默认不勾选），按钮「信任并启动 / 取消」 |
 | 哈希一致 | 直接启动 |
-| 哈希不一致（升级、改权限、被改动） | 弹框并醒目提示「清单与上次确认时不一致」，需重新核对 |
+| 哈希不一致（升级、改权限、被改动） | 弹框并醒目提示「清单与上次确认时不一致」，需重新核对（已信任的按原授权预勾选） |
 | 用户取消 | 不启动，面板提示「已取消启动：插件未被信任」 |
+| 修改/撤销授权 | 插件面板「授权管理…」可逐项改授权；「撤销信任」清空记录，下次启动重新确认 |
 
 确认框还会显示清单指纹的前 16 位，便于用户人工比对。
 
