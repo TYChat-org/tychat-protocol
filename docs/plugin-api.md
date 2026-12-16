@@ -11,8 +11,8 @@
 ```
 主程序（内核 XPR）
    │  ① 静态声明   plugin.json 的 contributes / permissions / subscriptions
-   │  ② 单向通知   host → plugin：host.event / host.welcome / host.shutdown / host.ping
-   │  ③ 请求响应   plugin → host：host.log / chat.sendAsUser / ui.panel.update …
+   │  ② 单向通知   host → plugin：HostEvent / HostWelcome / HostShutdown / HostPing
+   │  ③ 请求响应   plugin → host：HostLog / ChatSendAsUser / UiPanelUpdate …
    ▼
 插件进程（NDJSON over stdin/stdout）
 ```
@@ -33,8 +33,8 @@
 
 | 机制 | 模型 | 预算 | 失败处理 |
 |---|---|---|---|
-| 事件 `host.event` | **异步投递**，不等回包 | 主线程只入队，< 1 ms | 队列积压丢最旧 + 记 `plugin.error` |
-| 管道 `host.pipeline.invoke` | **同步**（按优先级串行） | 单插件 80 ms（`kPipelinePluginTimeoutMs`）＋调用方总预算（outbound 120 ms） | 超时按 `pass` 放行；**无熔断计数**（未实现）；并发请求进入上限 4 的 FIFO 队列，满则立即回 `busy=true` 明确拒绝 |
+| 事件 `HostEvent` | **异步投递**，不等回包 | 主线程只入队，< 1 ms | 队列积压丢最旧 + 记 `PluginError` |
+| 管道 `HostPipelineInvoke` | **同步**（按优先级串行） | 单插件 80 ms（`kPipelinePluginTimeoutMs`）＋调用方总预算（Outbound 120 ms） | 超时按 `pass` 放行；**无熔断计数**（未实现）；并发请求进入上限 4 的 FIFO 队列，满则立即回 `busy=true` 明确拒绝 |
 | 请求 `plugin → host` | 异步，带超时 | 默认 10 s | 超时回 `-32001` |
 
 > **红线：任何在内核主线程上等待插件回包的代码路径都是 bug。**
@@ -47,38 +47,38 @@
 
 | 方法 | 权限 | params | result | 说明 |
 |---|---|---|---|---|
-| `plugin.hello` | — | `{apiVersion:int, pluginVersion:string}` | `host.welcome` 由内核回发 | **握手唯一入口**，必须在进程启动后 5 s 内发出 |
-| `host.log` | — | `{level:"debug"\|"info"\|"warn"\|"error", message:string}` | `{}` | 写入内核日志 |
-| `host.notify` | `notify` | `{title:string, body:string}` | `{}` | 桌面通知 |
-| `conv.list` | `chat.read` | `{}` | `{conversations:[...]}` | 会话列表，字段见 §5 |
-| `chat.history` | `chat.read` | `{conversationId:string, before?:int, limit?:int}` | `{messages:[...]}` | 历史消息 |
-| `chat.sendAsUser` | `chat.sendAsUser` | `{conversationId:string, text:string}` | `{id:string, seq:int}` | **代用户发消息**：默认不授予，见 §4.2 |
-| `ui.statusbar.set` | — | `{slot:"statusbar.left"\|"statusbar.right", text:string, ttlMs?:int}` | `{}` | 状态栏文本 |
-| `ui.panel.update` | — | `{panelId:string, kind:"html"\|"kv", ...}` | `{}` | 刷新自己的面板，schema 见 §6.2 |
-| `host.config.get` | — | `{key:string}` | `{value:any}` | 插件私有配置（`QSettings: plugins/<id>/`） |
-| `host.config.set` | — | `{key:string, value:any}` | `{}` | 写插件私有配置 |
-| `host.storage.get` | `fs.read:appdata` | `{key:string}` | `{value:any}` | 私有 KV 存储 |
-| `host.storage.set` | `fs.write:appdata` | `{key:string, value:any}` | `{}` | 私有 KV 存储 |
-| `host.stop` | — | `{}` | `{}` | 请求内核停止自己（优雅退出） |
-| `host.file.service` | `file.transfer` | `{}` | `{host,port,token,maxSize}` 或 `{}` | 文件服务会话参数（契约见 [file-transfer-contract.md](file-transfer-contract.md)） |
-| `host.file.pickOpen` | `file.transfer` | `{}` | `{path}` 或 `{cancelled:true}` | 宿主弹选择文件对话框 |
-| `host.file.pickSave` | `file.transfer` | `{suggestedName?}` | `{path}` 或 `{cancelled:true}` | 宿主弹保存文件对话框 |
-| `host.file.sendAsMessage` | `file.transfer` | `{conversationId, file}` | `{id}` | 发送 `kind=file` 文件消息 |
-| `host.file.upload` | `file.transfer` | `{path}` | `{ok:true, meta}` / 错误 | 宿主代理上传（内置 `FileClient` 完成，进度走 `file.progress`） |
-| `host.file.download` | `file.transfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | 宿主代理下载（内置 `FileClient` 完成） |
+| `PluginHello` | — | `{apiVersion:int, pluginVersion:string}` | `HostWelcome` 由内核回发 | **握手唯一入口**，必须在进程启动后 5 s 内发出 |
+| `HostLog` | — | `{level:"debug"\|"info"\|"warn"\|"error", message:string}` | `{}` | 写入内核日志 |
+| `HostNotify` | `Notify` | `{title:string, body:string}` | `{}` | 桌面通知 |
+| `ConvList` | `ChatRead` | `{}` | `{conversations:[...]}` | 会话列表，字段见 §5 |
+| `ChatHistory` | `ChatRead` | `{conversationId:string, before?:int, limit?:int}` | `{messages:[...]}` | 历史消息 |
+| `ChatSendAsUser` | `ChatSendAsUser` | `{conversationId:string, text:string}` | `{id:string, seq:int}` | **代用户发消息**：默认不授予，见 §4.2 |
+| `UiStatusbarSet` | — | `{slot:"StatusbarLeft"\|"StatusbarRight", text:string, ttlMs?:int}` | `{}` | 状态栏文本 |
+| `UiPanelUpdate` | — | `{panelId:string, kind:"html"\|"kv", ...}` | `{}` | 刷新自己的面板，schema 见 §6.2 |
+| `HostConfigGet` | — | `{key:string}` | `{value:any}` | 插件私有配置（`QSettings: plugins/<id>/`） |
+| `HostConfigSet` | — | `{key:string, value:any}` | `{}` | 写插件私有配置 |
+| `HostStorageGet` | `FsReadAppdata` | `{key:string}` | `{value:any}` | 私有 KV 存储 |
+| `HostStorageSet` | `FsWriteAppdata` | `{key:string, value:any}` | `{}` | 私有 KV 存储 |
+| `HostStop` | — | `{}` | `{}` | 请求内核停止自己（优雅退出） |
+| `HostFileService` | `FileTransfer` | `{}` | `{host,port,token,maxSize}` 或 `{}` | 文件服务会话参数（契约见 [file-transfer-contract.md](file-transfer-contract.md)） |
+| `HostFilePickOpen` | `FileTransfer` | `{}` | `{path}` 或 `{cancelled:true}` | 宿主弹选择文件对话框 |
+| `HostFilePickSave` | `FileTransfer` | `{suggestedName?}` | `{path}` 或 `{cancelled:true}` | 宿主弹保存文件对话框 |
+| `HostFileSendAsMessage` | `FileTransfer` | `{conversationId, file}` | `{id}` | 发送 `kind=file` 文件消息 |
+| `HostFileUpload` | `FileTransfer` | `{path}` | `{ok:true, meta}` / 错误 | 宿主代理上传（内置 `FileClient` 完成，进度走 `FileProgress`） |
+| `HostFileDownload` | `FileTransfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | 宿主代理下载（内置 `FileClient` 完成） |
 
 ### 1.2 host → plugin（内核发起）
 
 | 方法 | 类型 | params | 说明 |
 |---|---|---|---|
-| `host.welcome` | 通知 | `{apiVersion:int, pluginId:string, permissions:[string], capabilities:[string], slots:[string]}` | 握手成功回执；收到后插件可开始发请求 |
-| `host.event` | 通知 | `{topic:string, payload:object, ts:int}` | 订阅事件推送，payload 见 §2 |
-| `host.pipeline.invoke` | **请求** | `{stage:"inbound"\|"outbound", message:object}` | 管道中间件；单插件超时 80 ms（超出按 pass 放行） |
-| `host.ui.action` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户点了插件贡献的按钮；返回 `{}` 或 `{insertText:string}` |
-| `host.ping` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
-| `host.shutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
+| `HostWelcome` | 通知 | `{apiVersion:int, pluginId:string, permissions:[string], capabilities:[string], slots:[string]}` | 握手成功回执；收到后插件可开始发请求 |
+| `HostEvent` | 通知 | `{topic:string, payload:object, ts:int}` | 订阅事件推送，payload 见 §2 |
+| `HostPipelineInvoke` | **请求** | `{stage:"Inbound"\|"Outbound", message:object}` | 管道中间件；单插件超时 80 ms（超出按 pass 放行） |
+| `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户点了插件贡献的按钮；返回 `{}` 或 `{insertText:string}` |
+| `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
+| `HostShutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
 
-### 1.3 管道返回值（`host.pipeline.invoke` 的 result）
+### 1.3 管道返回值（`HostPipelineInvoke` 的 result）
 
 ```jsonc
 { "action": "pass" }                        // 不处理，交给下一个中间件
@@ -92,17 +92,17 @@
 
 | 方法 | 方向 | 状态 |
 |---|---|---|
-| `plugin.hello` | →host | ✅ 内核校验 apiVersion 并回 `host.welcome` |
-| `host.log` / `host.notify` | →host | ✅ |
-| `conv.list` / `chat.history` / `chat.sendAsUser` | →host | ✅ |
-| `ui.statusbar.set` / `ui.panel.update` | →host | ✅ |
-| `host.config.get/set` / `host.storage.get/set` | →host | ✅ |
-| `host.stop` | →host | ✅ |
-| `host.welcome` / `host.event` / `host.shutdown` | host→ | ✅ |
-| `host.pipeline.invoke` | host→ | ✅（M4，单插件 80 ms 超时按 pass 放行） |
-| **`host.ping`** | host→ | ✅（M5 起每 30 s 对 Ready 插件发一次，2 s 无响应记「失联」日志） |
-| **`host.panel.pull`** | host→ | ❌ **未实现**：面板首次可见时主动拉数据，留 M3.5 |
-| **`host.ui.action`** | host→ | ❌ **未实现**：`chat.composer.toolbar` 槽位未接入，留 M3.5 |
+| `PluginHello` | →host | ✅ 内核校验 apiVersion 并回 `HostWelcome` |
+| `HostLog` / `HostNotify` | →host | ✅ |
+| `ConvList` / `ChatHistory` / `ChatSendAsUser` | →host | ✅ |
+| `UiStatusbarSet` / `UiPanelUpdate` | →host | ✅ |
+| `HostConfigGet/set` / `HostStorageGet/set` | →host | ✅ |
+| `HostStop` | →host | ✅ |
+| `HostWelcome` / `HostEvent` / `HostShutdown` | host→ | ✅ |
+| `HostPipelineInvoke` | host→ | ✅（M4，单插件 80 ms 超时按 pass 放行） |
+| **`HostPing`** | host→ | ✅（M5 起每 30 s 对 Ready 插件发一次，2 s 无响应记「失联」日志） |
+| **`HostPanelPull`** | host→ | ❌ **未实现**：面板首次可见时主动拉数据，留 M3.5 |
+| **`HostUiAction`** | host→ | ❌ **未实现**：`ChatComposerToolbar` 槽位未接入，留 M3.5 |
 
 未实现的方法请求会得到 `-32601`，插件应按「不支持」处理，不要重试。
 
@@ -115,32 +115,32 @@
 | `-32602` | 参数错误（缺字段 / 类型不符） |
 | `-32001` | 超时 |
 | `-32003` | 权限不足（`data.required` 给出所需权限名） |
-| `-32004` | 状态不允许（如未 Ready 就调 `chat.history`） |
+| `-32004` | 状态不允许（如未 Ready 就调 `ChatHistory`） |
 | `-32005` | 资源不存在（会话 / 面板 / key） |
 
 ---
 
 ## 2. 事件表（host → plugin）
 
-订阅方式：`plugin.json` 的 `subscriptions: ["chat.message.inbound", ...]`。
+订阅方式：`plugin.json` 的 `subscriptions: ["ChatMessageInbound", ...]`。
 **未订阅的主题不会发送**。payload 是白名单投影，不是协议 body 的直接透传（P1-4）。
 
 | topic | payload 字段 | 发布状态 |
 |---|---|---|
-| `app.ready` | `{}` | ❌ 未实现（内核无发布点） |
-| `conn.state` | `state` (string) | ✅ 已发布（MainWindow） |
-| `auth.ok` | `user` `{id,name}` | ✅ 已发布（MainWindow） |
-| `conv.created` | `conversation` `{id,kind,title,lastSeq}` | ✅ 已发布（MainWindow） |
-| `conv.updated` | `conversation` 同上 + `unread` (int) | ✅ 已发布（MainWindow） |
-| `conv.opened` | `conversationId` (string) | ❌ 未实现（内核无发布点） |
-| `presence.changed` | `users` `[{id,name,online}]` | ✅ 已发布（MainWindow） |
-| `chat.message.inbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
-| `chat.message.outbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
-| `chat.message.acked` | `id` (string), `seq` (int) | ❌ 未实现（内核无发布点） |
-| `file.uploaded` | `file` `{name,size,sha256}` | ❌ 未实现（内核无发布点） |
-| `file.progress` | `{kind:"upload"\|"download", sent?, received?, total}` | ✅ 已发布（MainWindow，文件传输进度） |
-| `theme.changed` | `mode` (`"light"`\|`"dark"`) | ❌ 未实现（内核无发布点） |
-| `plugin.error` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
+| `AppReady` | `{}` | ❌ 未实现（内核无发布点） |
+| `ConnState` | `state` (string) | ✅ 已发布（MainWindow） |
+| `AuthOk` | `user` `{id,name}` | ✅ 已发布（MainWindow） |
+| `ConvCreated` | `conversation` `{id,kind,title,lastSeq}` | ✅ 已发布（MainWindow） |
+| `ConvUpdated` | `conversation` 同上 + `unread` (int) | ✅ 已发布（MainWindow） |
+| `ConvOpened` | `conversationId` (string) | ❌ 未实现（内核无发布点） |
+| `PresenceChanged` | `users` `[{id,name,online}]` | ✅ 已发布（MainWindow） |
+| `ChatMessageInbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
+| `ChatMessageOutbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
+| `ChatMessageAcked` | `id` (string), `seq` (int) | ❌ 未实现（内核无发布点） |
+| `FileUploaded` | `file` `{name,size,sha256}` | ❌ 未实现（内核无发布点） |
+| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ✅ 已发布（MainWindow，文件传输进度） |
+| `ThemeChanged` | `mode` (`"light"`\|`"dark"`) | ❌ 未实现（内核无发布点） |
+| `PluginError` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
 
 > 标注 ❌ 的主题可以写进 `subscriptions`，但目前永远不会收到事件。
 
@@ -152,12 +152,12 @@
 
 | slot | 位置 | 允许的贡献 | 渲染器 |
 |---|---|---|---|
-| `menu.services` | 顶部「服务」菜单 | 菜单项 | 原生菜单 |
-| `menu.tray` | 托盘右键菜单 | 菜单项 | 原生菜单 |
-| `tabs.right` | 右侧标签页 | 面板 | `html` / `kv` / `builtin.manager` / `log` |
-| `statusbar.left` | 底部状态栏左 | 纯文本 | 原生标签 |
-| `statusbar.right` | 底部状态栏右 | 纯文本 | 原生标签 |
-| `chat.composer.toolbar` | 输入框工具条 | 按钮 | 原生按钮 |
+| `MenuServices` | 顶部「服务」菜单 | 菜单项 | 原生菜单 |
+| `MenuTray` | 托盘右键菜单 | 菜单项 | 原生菜单 |
+| `TabsRight` | 右侧标签页 | 面板 | `html` / `kv` / `builtin.manager` / `log` |
+| `StatusbarLeft` | 底部状态栏左 | 纯文本 | 原生标签 |
+| `StatusbarRight` | 底部状态栏右 | 纯文本 | 原生标签 |
+| `ChatComposerToolbar` | 输入框工具条 | 按钮 | 原生按钮 |
 
 ---
 
@@ -176,35 +176,35 @@
 
 `permissionsMode` 字段**已删除**：插件不能自选宽松模式，由内核统一强制。
 
-受控方法：`host.notify` / `conv.list` / `chat.history` / `chat.sendAsUser` / `host.storage.get|set`。
+受控方法：`HostNotify` / `ConvList` / `ChatHistory` / `ChatSendAsUser` / `HostStorageGet|set`。
 
 ### 4.1 权限清单
 
 | 权限 | 说明 | 默认 |
 |---|---|---|
-| `fs.read:plugin` | 读自身插件目录 | **授予** |
-| `fs.read:appdata` | 读 `%APPDATA%/TYChat/plugins/<id>/` | 授予 |
-| `fs.write:appdata` | 写上述目录 | 声明后授予 |
-| `net.listen:<port>` | 监听端口，`*` 表示任意 | 需授权 |
-| `net.connect` | 主动外连 | 需授权 |
-| `chat.read` | 读会话与历史 | 需授权 |
-| `chat.sendAsUser` | 以用户身份发消息 | **不授予**，见 4.2 |
-| `notify` | 桌面通知 | 需授权 |
-| `process.spawn` | 启动子进程 | 需授权 |
-| `clipboard` | 读写剪贴板 | 需授权 |
-| `file.transfer` | 文件传输：`host.file.*` 全部方法（含拿到文件服务 token） | 需授权；可读写服务端全部文件 |
+| `FsReadPlugin` | 读自身插件目录 | **授予** |
+| `FsReadAppdata` | 读 `%APPDATA%/TYChat/plugins/<id>/` | 授予 |
+| `FsWriteAppdata` | 写上述目录 | 声明后授予 |
+| `NetListen:<port>` | 监听端口，`*` 表示任意 | 需授权 |
+| `NetConnect` | 主动外连 | 需授权 |
+| `ChatRead` | 读会话与历史 | 需授权 |
+| `ChatSendAsUser` | 以用户身份发消息 | **不授予**，见 4.2 |
+| `Notify` | 桌面通知 | 需授权 |
+| `ProcessSpawn` | 启动子进程 | 需授权 |
+| `Clipboard` | 读写剪贴板 | 需授权 |
+| `FileTransfer` | 文件传输：`host.file.*` 全部方法（含拿到文件服务 token） | 需授权；可读写服务端全部文件 |
 
 > **强制范围说明（2026-12-16 对齐实现）**：内核只对经过 RPC 的受控方法做 fail-closed 拦截
-> （`chat.read` / `chat.sendAsUser` / `notify` / `fs.read:appdata` / `fs.write:appdata` 等，
-> 未授权回 `-32003` + `data.required`）。`fs.read:plugin`、`net.listen`、`net.connect`、
-> `process.spawn`、`clipboard` **目前只作声明与知情提示**——插件是独立进程，内核无法阻止
+> （`ChatRead` / `ChatSendAsUser` / `Notify` / `FsReadAppdata` / `FsWriteAppdata` 等，
+> 未授权回 `-32003` + `data.required`）。`FsReadPlugin`、`NetListen`、`NetConnect`、
+> `ProcessSpawn`、`Clipboard` **目前只作声明与知情提示**——插件是独立进程，内核无法阻止
 > 它直接访问系统资源；确认框里已明确提示这一点。
 
-### 4.2 `chat.sendAsUser` 安全约定
+### 4.2 `ChatSendAsUser` 安全约定
 
-- 默认**不授予**：信任确认框与「授权管理…」里 `chat.sendAsUser` 默认不勾选，必须由用户显式勾选。
+- 默认**不授予**：信任确认框与「授权管理…」里 `ChatSendAsUser` 默认不勾选，必须由用户显式勾选。
 - **`via` 标记目前仅在客户端本地视图**：`HostCallbacks::sendMessage` 给本地消息渲染「由 XX 插件代发」角标；网络消息不携带 `via`，Hub 也不落库（跨端 `via` 字段与 Hub 落库**尚未实现，规划**）。
-- 未授予时调用 → `-32003`，`data.required = "chat.sendAsUser"`（已实现）。
+- 未授予时调用 → `-32003`，`data.required = "ChatSendAsUser"`（已实现）。
 
 ---
 
@@ -216,7 +216,7 @@
 
 | 情形 | 行为 |
 |---|---|
-| 从未确认过 | 弹框，**逐项勾选权限**（`chat.sendAsUser` 默认不勾选），按钮「信任并启动 / 取消」 |
+| 从未确认过 | 弹框，**逐项勾选权限**（`ChatSendAsUser` 默认不勾选），按钮「信任并启动 / 取消」 |
 | 哈希一致 | 直接启动 |
 | 哈希不一致（升级、改权限、被改动） | 弹框并醒目提示「清单与上次确认时不一致」，需重新核对（已信任的按原授权预勾选） |
 | 用户取消 | 不启动，面板提示「已取消启动：插件未被信任」 |
@@ -249,14 +249,14 @@
 
 ```jsonc
 "contributes": {
-  "panels": [{ "id": "hub.panel", "slot": "tabs.right", "title": "服务端",
+  "panels": [{ "id": "hub.panel", "slot": "TabsRight", "title": "服务端",
                "renderer": "html", "file": "panel.html" }]
 }
 ```
 
 `renderer: "kv"` 不需要 `file`；`builtin.manager` 由内核注册。
 
-### 6.2 动态更新（`ui.panel.update`）
+### 6.2 动态更新（`UiPanelUpdate`）
 
 ```jsonc
 // kind = "html"：整段 HTML，主程序用 QTextBrowser 渲染（无 JS）
@@ -270,7 +270,7 @@
 
 `level` ∈ `info` / `ok` / `warn` / `error`。
 
-**推送时机**：面板首次可见时内核发 `host.panel.pull`，插件再回 `ui.panel.update`。
+**推送时机**：面板首次可见时内核发 `HostPanelPull`，插件再回 `UiPanelUpdate`。
 **禁止**在 `Ready` 阶段主动推——N 个插件同时推 HTML 会让启动肉眼可见地卡。
 
 ---
@@ -282,20 +282,20 @@
 > 裸协议写法的价值是「协议只有这些，没有魔法」。
 
 ```jsonc
-// ExPlugin/pingpong/plugin.json
+// ExPlugin/PingPong/plugin.json
 {
   "apiVersion": 1,
-  "id": "pingpong",
+  "id": "PingPong",
   "name": "乒乓",
   "version": "1.0.0",
   "runtime": { "type": "process", "entry": "node.exe", "args": ["main.js", "--host-bridge"], "stdio": "rpc" },
-  "permissions": ["chat.read", "chat.sendAsUser"],
-  "subscriptions": ["chat.message.inbound"]
+  "permissions": ["ChatRead", "ChatSendAsUser"],
+  "subscriptions": ["ChatMessageInbound"]
 }
 ```
 
 ```js
-// ExPlugin/pingpong/main.js —— 只依赖 node 内置模块
+// ExPlugin/PingPong/main.cjs —— 只依赖 node 内置模块
 const readline = require('node:readline');
 
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
@@ -304,21 +304,21 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   let msg;
   try { msg = JSON.parse(line); } catch { return; }
-  if (msg.method === 'host.welcome') return;
+  if (msg.method === 'HostWelcome') return;
 
-  if (msg.method === 'host.event' && msg.params.topic === 'chat.message.inbound') {
+  if (msg.method === 'HostEvent' && msg.params.topic === 'ChatMessageInbound') {
     const m = msg.params.payload.message;
     if (m.text === '!ping') {
-      send({ jsonrpc: '2.0', id: 'r1', method: 'chat.sendAsUser',
+      send({ jsonrpc: '2.0', id: 'r1', method: 'ChatSendAsUser',
              params: { conversationId: m.conversationId, text: 'pong' } });
     }
   }
-  if (msg.id && msg.method === 'host.ping') {
+  if (msg.id && msg.method === 'HostPing') {
     send({ jsonrpc: '2.0', id: msg.id, result: {} });
   }
 });
 
-send({ jsonrpc: '2.0', id: 'hello', method: 'plugin.hello',
+send({ jsonrpc: '2.0', id: 'hello', method: 'PluginHello',
        params: { apiVersion: 1, pluginVersion: '1.0.0' } });
 ```
 
@@ -332,19 +332,19 @@ send({ jsonrpc: '2.0', id: 'hello', method: 'plugin.hello',
 const { connect } = require('./xpr.cjs');
 const host = connect();                       // 自动握手
 
-host.on('chat.message.inbound', (p) => {      // 订阅（需清单声明）
+host.on('ChatMessageInbound', (p) => {      // 订阅（需清单声明）
   if (p.message.text === '!ping') host.chat.send(p.message.conversationId, 'pong');
 });
 ```
 
 | SDK 调用 | 对应方法 |
 |---|---|
-| `host.chat.send` / `.history` | `chat.sendAsUser` / `chat.history` |
-| `host.conv.list` | `conv.list` |
-| `host.notify` | `host.notify` |
-| `host.ui.statusbar` / `.panel` | `ui.statusbar.set` / `ui.panel.update` |
+| `host.chat.send` / `.history` | `ChatSendAsUser` / `ChatHistory` |
+| `host.conv.list` | `ConvList` |
+| `host.notify` | `HostNotify` |
+| `host.ui.statusbar` / `.panel` | `UiStatusbarSet` / `UiPanelUpdate` |
 | `host.config.*` / `host.store.*` | `host.config.*` / `host.storage.*` |
-| `host.log.*` / `host.trace` | `host.log` / 只写 stderr |
+| `host.log.*` / `host.trace` | `HostLog` / 只写 stderr |
 | `host.request` | 任意方法的底层出口 |
 
 **脚本必须是 `.cjs`**：项目根 `package.json` 声明了 `"type": "module"`，`.js` 会被当 ESM。
@@ -368,6 +368,6 @@ host.on('chat.message.inbound', (p) => {      // 订阅（需清单声明）
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1 | 2026-12-14 | 首次冻结：13 个事件、6 个槽位、10 个权限、16 个 RPC 方法、7 个错误码 |
-| v1（M2 实现） | 2026-12-14 | 内核侧已实现 1.1 节的 12 个方法；`ui.panel.update` 目前只暂存数据（渲染在 M3）；权限只记录不拦截（M4 强制） |
-| v1（M3 实现） | 2026-12-14 | 面板改为渲染器查表：`html` / `kv` / `builtin.manager`；`ui.panel.update` 已真正渲染到 kv 面板；未注册渲染器显示占位提示 |
+| v1（M2 实现） | 2026-12-14 | 内核侧已实现 1.1 节的 12 个方法；`UiPanelUpdate` 目前只暂存数据（渲染在 M3）；权限只记录不拦截（M4 强制） |
+| v1（M3 实现） | 2026-12-14 | 面板改为渲染器查表：`html` / `kv` / `builtin.manager`；`UiPanelUpdate` 已真正渲染到 kv 面板；未注册渲染器显示占位提示 |
 | v1（M6 SDK） | 2026-12-14 | 新增 `sdk/node/xpr.cjs`，JS 插件可直接用 `host.chat.send` 等语义化调用；脚本须为 `.cjs` |

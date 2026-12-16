@@ -37,53 +37,53 @@ inline constexpr const char *kPathVariables[] = {
 
 /* ===========================================================================
  * 事件主题（host → plugin）
- * 命名规则：domain.object.verb
+ * 命名规则：大驼峰（PascalCase），由原 domain.object.verb 去点号逐段首字母大写而来
  * =========================================================================== */
 namespace events {
-inline constexpr const char *kAppReady = "app.ready";
-inline constexpr const char *kConnState = "conn.state";
-inline constexpr const char *kAuthOk = "auth.ok";
-inline constexpr const char *kConvCreated = "conv.created";
-inline constexpr const char *kConvUpdated = "conv.updated";
-inline constexpr const char *kConvOpened = "conv.opened";
-inline constexpr const char *kPresenceChanged = "presence.changed";
-inline constexpr const char *kMessageInbound = "chat.message.inbound";
-inline constexpr const char *kMessageOutbound = "chat.message.outbound";
-inline constexpr const char *kMessageAcked = "chat.message.acked";
-inline constexpr const char *kFileUploaded = "file.uploaded";
-inline constexpr const char *kFileProgress = "file.progress";
-inline constexpr const char *kThemeChanged = "theme.changed";
-inline constexpr const char *kPluginError = "plugin.error";
+inline constexpr const char *kAppReady = "AppReady";
+inline constexpr const char *kConnState = "ConnState";
+inline constexpr const char *kAuthOk = "AuthOk";
+inline constexpr const char *kConvCreated = "ConvCreated";
+inline constexpr const char *kConvUpdated = "ConvUpdated";
+inline constexpr const char *kConvOpened = "ConvOpened";
+inline constexpr const char *kPresenceChanged = "PresenceChanged";
+inline constexpr const char *kMessageInbound = "ChatMessageInbound";
+inline constexpr const char *kMessageOutbound = "ChatMessageOutbound";
+inline constexpr const char *kMessageAcked = "ChatMessageAcked";
+inline constexpr const char *kFileUploaded = "FileUploaded";
+inline constexpr const char *kFileProgress = "FileProgress";
+inline constexpr const char *kThemeChanged = "ThemeChanged";
+inline constexpr const char *kPluginError = "PluginError";
 } // namespace events
 
 /* ===========================================================================
  * UI 槽位（v1 只开这 6 个；槽位名一旦发布不可改名）
  * =========================================================================== */
 namespace slotIds {
-inline constexpr const char *kMenuServices = "menu.services";
-inline constexpr const char *kMenuTray = "menu.tray";
-inline constexpr const char *kTabsRight = "tabs.right";
-inline constexpr const char *kStatusBarLeft = "statusbar.left";
-inline constexpr const char *kStatusBarRight = "statusbar.right";
-inline constexpr const char *kComposerToolbar = "chat.composer.toolbar";
+inline constexpr const char *kMenuServices = "MenuServices";
+inline constexpr const char *kMenuTray = "MenuTray";
+inline constexpr const char *kTabsRight = "TabsRight";
+inline constexpr const char *kStatusBarLeft = "StatusbarLeft";
+inline constexpr const char *kStatusBarRight = "StatusbarRight";
+inline constexpr const char *kComposerToolbar = "ChatComposerToolbar";
 } // namespace slotIds
 
 /* ===========================================================================
  * 权限（plugin.json 的 permissions 数组）
  * =========================================================================== */
 namespace permissions {
-inline constexpr const char *kFsReadPlugin = "fs.read:plugin";
-inline constexpr const char *kFsReadAppData = "fs.read:appdata";
-inline constexpr const char *kFsWriteAppData = "fs.write:appdata";
-inline constexpr const char *kNetListen = "net.listen";
-inline constexpr const char *kNetConnect = "net.connect";
-inline constexpr const char *kChatRead = "chat.read";
-inline constexpr const char *kChatSendAsUser = "chat.sendAsUser";
-inline constexpr const char *kNotify = "notify";
-inline constexpr const char *kProcessSpawn = "process.spawn";
-inline constexpr const char *kClipboard = "clipboard";
+inline constexpr const char *kFsReadPlugin = "FsReadPlugin";
+inline constexpr const char *kFsReadAppData = "FsReadAppdata";
+inline constexpr const char *kFsWriteAppData = "FsWriteAppdata";
+inline constexpr const char *kNetListen = "NetListen";
+inline constexpr const char *kNetConnect = "NetConnect";
+inline constexpr const char *kChatRead = "ChatRead";
+inline constexpr const char *kChatSendAsUser = "ChatSendAsUser";
+inline constexpr const char *kNotify = "Notify";
+inline constexpr const char *kProcessSpawn = "ProcessSpawn";
+inline constexpr const char *kClipboard = "Clipboard";
 /** 使用文件传输：host.file.* 全部方法 + 读取文件服务会话参数 */
-inline constexpr const char *kFileTransfer = "file.transfer";
+inline constexpr const char *kFileTransfer = "FileTransfer";
 } // namespace permissions
 
 /* ===========================================================================
@@ -91,36 +91,36 @@ inline constexpr const char *kFileTransfer = "file.transfer";
  * =========================================================================== */
 namespace methods {
 // plugin → host
-inline constexpr const char *kPluginHello = "plugin.hello";
-inline constexpr const char *kHostLog = "host.log";
-inline constexpr const char *kHostNotify = "host.notify";
-inline constexpr const char *kConvList = "conv.list";
-inline constexpr const char *kChatHistory = "chat.history";
-inline constexpr const char *kChatSendAsUser = "chat.sendAsUser";
-inline constexpr const char *kUiStatusBarSet = "ui.statusbar.set";
-inline constexpr const char *kUiPanelUpdate = "ui.panel.update";
-inline constexpr const char *kHostConfigGet = "host.config.get";
-inline constexpr const char *kHostConfigSet = "host.config.set";
-inline constexpr const char *kHostStorageGet = "host.storage.get";
-inline constexpr const char *kHostStorageSet = "host.storage.set";
-inline constexpr const char *kHostStop = "host.stop";
+inline constexpr const char *kPluginHello = "PluginHello";
+inline constexpr const char *kHostLog = "HostLog";
+inline constexpr const char *kHostNotify = "HostNotify";
+inline constexpr const char *kConvList = "ConvList";
+inline constexpr const char *kChatHistory = "ChatHistory";
+inline constexpr const char *kChatSendAsUser = "ChatSendAsUser";
+inline constexpr const char *kUiStatusBarSet = "UiStatusbarSet";
+inline constexpr const char *kUiPanelUpdate = "UiPanelUpdate";
+inline constexpr const char *kHostConfigGet = "HostConfigGet";
+inline constexpr const char *kHostConfigSet = "HostConfigSet";
+inline constexpr const char *kHostStorageGet = "HostStorageGet";
+inline constexpr const char *kHostStorageSet = "HostStorageSet";
+inline constexpr const char *kHostStop = "HostStop";
 
 // 文件传输（宿主代理 host.file.*）：会话参数 / 文件对话框 / 发送文件消息 / 代理传输
-inline constexpr const char *kHostFileService = "host.file.service";
-inline constexpr const char *kHostFilePickOpen = "host.file.pickOpen";
-inline constexpr const char *kHostFilePickSave = "host.file.pickSave";
-inline constexpr const char *kHostFileSendAsMessage = "host.file.sendAsMessage";
-inline constexpr const char *kHostFileUpload = "host.file.upload";
-inline constexpr const char *kHostFileDownload = "host.file.download";
+inline constexpr const char *kHostFileService = "HostFileService";
+inline constexpr const char *kHostFilePickOpen = "HostFilePickOpen";
+inline constexpr const char *kHostFilePickSave = "HostFilePickSave";
+inline constexpr const char *kHostFileSendAsMessage = "HostFileSendAsMessage";
+inline constexpr const char *kHostFileUpload = "HostFileUpload";
+inline constexpr const char *kHostFileDownload = "HostFileDownload";
 
 // host → plugin
-inline constexpr const char *kHostWelcome = "host.welcome";
-inline constexpr const char *kHostEvent = "host.event";
-inline constexpr const char *kHostPipelineInvoke = "host.pipeline.invoke";
-inline constexpr const char *kHostUiAction = "host.ui.action";
-inline constexpr const char *kHostPing = "host.ping";
-inline constexpr const char *kHostShutdown = "host.shutdown";
-inline constexpr const char *kHostPanelPull = "host.panel.pull";
+inline constexpr const char *kHostWelcome = "HostWelcome";
+inline constexpr const char *kHostEvent = "HostEvent";
+inline constexpr const char *kHostPipelineInvoke = "HostPipelineInvoke";
+inline constexpr const char *kHostUiAction = "HostUiAction";
+inline constexpr const char *kHostPing = "HostPing";
+inline constexpr const char *kHostShutdown = "HostShutdown";
+inline constexpr const char *kHostPanelPull = "HostPanelPull";
 } // namespace methods
 
 /* ===========================================================================
