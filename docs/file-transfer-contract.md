@@ -1,7 +1,7 @@
 # 文件传输插件契约（服务端 `FileTransferServerTool` + 客户端 `TYChatFileTransfer`）
 
 > 状态：2026-12-16 定稿（与实现同步）
-> 关联：[plugin-api.md](plugin-api.md)（XPR 客户端契约）、[server-plugin-kernel.md](server-plugin-kernel.md)（XPR-Server 内核）
+> 关联：[plugin-api.md](plugin-api.md)（XPR 客户端契约）；服务端内核说明见 `tychat-hub` 仓的 `docs/server-plugin-kernel.md`。
 > 结论：文件传输拆成两个插件——
 > 服务端 **`FileTransferServerTool`**（XPR-Server 插件，提供能力 `FileTransfer`）；
 > 客户端 **`TYChatFileTransfer`**（XPR 客户端插件，走 `host.file.*` 宿主代理 + 自实现 Node HTTP/Range）。
@@ -69,7 +69,7 @@ Hub 侧调用点（`server/hub.js`）：
 | `HostFileUpload` | `{path}` | 完成后 `{ok:true, meta}`；失败 `-32004` | **宿主代理上传**：主程序用内置 `FileClient` 上传 `path`，进度走 `FileProgress` 事件，完成后回包 |
 | `HostFileDownload` | `{fileId, savePath}` | 完成后 `{ok:true, savePath}`；失败 `-32004` | **宿主代理下载**：主程序用内置 `FileClient` 下载到 `savePath`（支持 `.part` 续传） |
 
-事件（宿主 → 插件，发布点：[MainWindow.cpp](../client/src/ui/MainWindow.cpp)）：
+事件（宿主 → 插件，发布点：`tychat-client` 仓的 `client/src/ui/MainWindow.cpp`）：
 
 | topic | payload | 说明 |
 |---|---|---|
