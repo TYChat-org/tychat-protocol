@@ -21,7 +21,7 @@
 | 0 | 8 | `magic` | `"XPRPLUG\0"`（7 字节 ASCII + NUL） |
 | 8 | 4 | `formatVersion` | 格式版本，当前 = `1` |
 | 12 | 4 | `headerSize` | 头部字节数，固定 = `384` |
-| 16 | 4 | `flags` | 保留位，必须为 `0` |
+| 16 | 4 | `flags` | 位标记：**bit0** = 插件类型（`0` = 客户端插件，`1` = 服务端插件）；其余位保留为 `0` |
 | 20 | 4 | `archiveSize` | 解压后的归档字节数（用于 `qUncompress` 预分配） |
 | 24 | 4 | `payloadOffset` | payload 起始偏移，固定 = `384` |
 | 28 | 8 | `payloadSize` | payload 字节数 |
@@ -30,13 +30,13 @@
 | 72 | 64 | `pluginId` | 插件 id，UTF-8，NUL 填充 |
 | 136 | 64 | `pluginName` | 插件名称，UTF-8，NUL 填充 |
 | 200 | 32 | `pluginVersion` | 版本号，UTF-8，NUL 填充 |
-| 232 | 32 | `manifestSha256` | `plugin.json` **原始字节**的 SHA-256 |
+| 232 | 32 | `manifestSha256` | 清单文件（`plugin.json` 或 `server-plugin.json`）**原始字节**的 SHA-256 |
 | 264 | 4 | `fileCount` | 归档内文件数（不含目录） |
 | 268 | 4 | `headerCrc32` | 对偏移 `0..267` 字节（即本字段之前全部头部）计算的 CRC-32 |
 | 272 | 112 | `reserved` | 保留区，必须全 `0`；读取方必须忽略其内容 |
 
-**保留区说明**：`272..383` 共 112 字节留给后续版本（签名、压缩算法标记、时间戳等），
-`16..19` 的 `flags` 和 `68..71` 之外的零散位也保留。v1 读取方不解释这些字节。
+**保留区说明**：`272..383` 共 112 字节留给后续版本（签名、时间戳等）；
+`flags` 除 bit0 以外的位和 `reserved` 之外的零散位也保留，v1 读取方必须忽略。
 
 校验顺序（读取方）：
 
@@ -77,12 +77,13 @@ entryCount  4 字节  uint32 小端（== 头部 fileCount）
 - 同一路径不得重复
 - 不允许出现在父路径被文件占用的冲突（`a` 是文件又有 `a/b`）
 
-### 必需文件
+### 必需文件（二选一）
 
-- `plugin.json` 必须在归档中
-- 其原始字节的 SHA-256 必须等于头部的 `manifestSha256`
-- 其中 `id` 必须等于头部的 `pluginId`
-- 把它解出来放在 `ExPlugin\<id>\plugin.json`
+- **客户端插件**：归档包含 `plugin.json`；解包到 `ExPlugin\<id>\plugin.json`
+- **服务端插件**：归档包含 `server-plugin.json`；解包到 `ExPlugin\hub\ServerExPlugin\<id>\server-plugin.json`
+- 清单原始字节的 SHA-256 必须等于头部的 `manifestSha256`，其中的 `id` 必须等于头部的 `pluginId`
+- `flags` bit0 与清单类型必须一致：`0` ⇔ `plugin.json`，`1` ⇔ `server-plugin.json`
+- 两类清单不能同时出现（以 `flags` 为准即可，但打包器只打其一声明的那个）
 
 ---
 
@@ -110,11 +111,12 @@ node sdk\node\xprpack.cjs --info dist\MyPlugin.xprplugin
 
 打包器规则：
 
-- 读取 `<dir>\plugin.json`，提取 `id` / `name` / `version`
+- 选清单：目录里有 `plugin.json` → 客户端插件（`flags` bit0=0）；否则有 `server-plugin.json` → 服务端插件（`flags` bit0=1）；都没有则报错
+- 从清单提取 `id` / `name` / `version`
 - 递归收集文件，**跳过**：以 `.` 开头的目录/文件（如 `.git`、`.backups`）、`settings\`（插件运行期数据，不能打进包）
 - 路径统一成 `/` 分隔
 - 先校验路径约束、必需文件、id 合法，再压缩
-- 头部的 `payloadSha256` 是**压缩后** payload 的哈希；`manifestSha256` 是 `plugin.json` 原始字节的哈希
+- 头部的 `payloadSha256` 是**压缩后** payload 的哈希；`manifestSha256` 是所选清单原始字节的哈希
 - 输出文件权限：普通文件
 
 ---
