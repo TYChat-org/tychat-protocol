@@ -132,7 +132,7 @@
 | `AuthOk` | `user` `{id,name}` | ✅ 已发布（MainWindow） |
 | `ConvCreated` | `conversation` `{id,kind,title,lastSeq}` | ✅ 已发布（MainWindow） |
 | `ConvUpdated` | `conversation` 同上 + `unread` (int) | ✅ 已发布（MainWindow） |
-| `ConvOpened` | `conversationId` (string) | ❌ 未实现（内核无发布点） |
+| `ConvOpened` | `conversationId` (string) | ✅ 已发布（MainWindow，打开会话） |
 | `PresenceChanged` | `users` `[{id,name,online}]` | ✅ 已发布（MainWindow） |
 | `ChatMessageInbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
 | `ChatMessageOutbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
