@@ -127,7 +127,7 @@
 
 | topic | payload 字段 | 发布状态 |
 |---|---|---|
-| `AppReady` | `{}` | ❌ 未实现（内核无发布点） |
+| `AppReady` | `{}` | ✅ 已发布（MainWindow 就绪；粘性，晚订阅的插件在握手后补收一次） |
 | `ConnState` | `state` (string) | ✅ 已发布（MainWindow） |
 | `AuthOk` | `user` `{id,name}` | ✅ 已发布（MainWindow） |
 | `ConvCreated` | `conversation` `{id,kind,title,lastSeq}` | ✅ 已发布（MainWindow） |
@@ -136,13 +136,13 @@
 | `PresenceChanged` | `users` `[{id,name,online}]` | ✅ 已发布（MainWindow） |
 | `ChatMessageInbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
 | `ChatMessageOutbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
-| `ChatMessageAcked` | `id` (string), `seq` (int) | ❌ 未实现（内核无发布点） |
-| `FileUploaded` | `file` `{name,size,sha256}` | ❌ 未实现（内核无发布点） |
+| `ChatMessageAcked` | `id` (string), `seq` (int) | ✅ 已发布（MainWindow，收到服务端 ack） |
+| `FileUploaded` | `file` `{name,size,sha256}` | ✅ 已发布（MainWindow，上传完成） |
 | `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ✅ 已发布（MainWindow，文件传输进度） |
-| `ThemeChanged` | `mode` (`"light"`\|`"dark"`) | ❌ 未实现（内核无发布点） |
+| `ThemeChanged` | `mode` (`"light"`\|`"dark"`) | ✅ 已发布（MainWindow，主题切换） |
 | `PluginError` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
 
-> 标注 ❌ 的主题可以写进 `subscriptions`，但目前永远不会收到事件。
+> 14 个事件均已发布（未订阅的主题依旧不会发送）；其中 `AppReady` 是粘性事件：之后才握手订阅的插件在订阅生效时补收一次最新值。
 
 ---
 
