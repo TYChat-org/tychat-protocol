@@ -193,3 +193,32 @@ node sdk\xprpack.cjs --info dist\MyPlugin.xprplugin
 导入失败（某个包损坏/被改动）不会中断整个集合：其余包照常导入，失败项列在结果里。
 
 组合用法：`/zipx=<集合> /install=<id> /target=client|server /DIR=<TYChat 目录>` —— 先导入整个集合，再把指定插件装到目标。
+
+---
+
+## 7. 插件安装器（.exe，v1 识别约定）
+
+> `TYChat-OfficialPlugins-Setup.exe` 的导入入口（GUI「导入插件包 / 安装器…」与静默 `/import=<文件>`）除了 `.xprplugin` / `.zipx`，还按文件内容识别 **插件安装器**（`.exe`）。只读其 .NET manifest 资源，不运行该 exe、不把它复制进目标目录。
+
+### 7.1 .NET 安装器内嵌 `.xprplugin`
+
+- 安装器是一个 .NET Framework 程序集 `.exe`（PE + CLR）。
+- 其 manifest 资源中内容以 `XPRPLUG\0` 魔数开头的，视为内嵌 `.xprplugin`；先按 §1 全量校验（输入上限、加密、路径规则、哈希、清单 id），通过后导入插件库。
+- **按内容识别，资源名不限**；建议命名 `TYCHAT_PLUGIN_<id>`（现有官方管理器内嵌 `TYCHAT_PLUGIN_HUB` 与 `TYCHAT_PLUGIN_EXPLUGINMANAGER`，本身即符合本约定）。
+
+### 7.2 旧式 zip 载荷安装器的兼容转换
+
+资源内容以 ZIP 魔数（`PK\x03\x04`）开头时，识别器把其中的**插件目录**转换成 `.xprplugin`（同 §1 规则、加密 payload，转换完成后自校验再导入）：
+
+- zip 根目录含 `plugin.json` 或 `server-plugin.json` → 整个根目录转换成一个包（例：`TYCHAT_HUB_PAYLOAD`）。
+- 否则在 zip 内查找 `ExPlugin/<id>/`（客户端插件目录）与 `ExPlugin/hub/ServerExPlugin/<id>/`（服务端插件目录）下的 `plugin.json` / `server-plugin.json`；每个目录转换成一个包。允许这些路径带任意前导目录前缀（例：`TYCHAT_PAYLOAD` 里 `hat/dist/TYChat/ExPlugin/ExPluginManager/`）。
+- 同一目录两种清单都有时以 `plugin.json` 为准（与打包器一致）。
+- 转换跳过以 `.` 开头的路径段与根级 `settings/`（与打包器一致）；路径规则、大小写折叠去重、保留设备名、UTF-8、上限（§1）全套检查。某个插件目录失败记入错误汇总，不影响其它目录。
+- 不含插件清单的 zip 不转换（如找不到 `plugin.json` / `server-plugin.json` 的 zip 资源会报告失败原因）。
+
+### 7.3 安全边界与限制（v1）
+
+- 识别器**不执行**被识别的 exe；只读 manifest 资源并校验内嵌插件包。读取有上限：exe 文件 ≤ 512 MiB、单个资源 ≤ 256 MiB、资源数 ≤ 64。
+- 同一 exe 字节在同一进程内只反射加载一次；与已读取的另一版本程序集**标识冲突**时拒绝并提示重启管理器后重试。
+- 识别 ≠ 信任：v1 不验证 Authenticode/发布者签名，沿用 §2.2 安全边界——哈希只防损坏、不防篡改。
+- 本约定 v1 只覆盖 **.NET Framework 程序集** 形式；NSIS / Inno / 各类自解压等第三方安装器留待后续版本。
