@@ -275,6 +275,29 @@
 
 ---
 
+### 6.3 配置 schema 与自动设置页（`contributes.configuration`）
+
+清单可声明 `contributes.configuration.fields[]`，宿主在插件管理面板的「设置…」里据此自动生成表单（读写仍走 `HostConfigGet/Set`，存储在 `QSettings` 的 `plugins/<id>/<key>`）：
+
+```jsonc
+"contributes": {
+  "configuration": {
+    "fields": [
+      { "key": "apiKey", "type": "string", "title": "API Key", "description": "...", "secret": true },
+      { "key": "mode", "type": "enum", "title": "模式", "options": ["fast", "safe"], "default": "fast" },
+      { "key": "limit", "type": "int", "default": 10 },
+      { "key": "enabled", "type": "bool", "default": true }
+    ]
+  }
+}
+```
+
+- `key` 规则同 `HostConfigGet/Set`：1–128 个 ASCII 字母/数字/`._-:`，同一清单内不得重复（否则后者被忽略）。
+- `type`：`string`（单行）、`text`（多行）、`int`、`bool`、`enum`（需 `options`）；未知类型按 `string` 处理。
+- `secret: true`：宿主用 Windows DPAPI（`CryptProtectData`，当前用户作用域）加密后写入 QSettings（形如 `dpapi:<base64>`）；`HostConfigGet` 读回时解密为明文交给插件。**宿主的确认框、日志与设置页不得显示明文**；非 Windows 平台暂按明文存储（仅开发用）。
+- `default`：用户尚未设置时的默认值。
+- 服务端插件的配置仍为自由键值，暂未统一到该 schema。
+
 ## 7. 示例插件骨架（Node，零依赖）
 
 > 下面是最小骨架。**实际开发建议直接用 SDK**：`sdk/node/xpr.cjs` 封装了握手、事件、
