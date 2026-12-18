@@ -1,8 +1,8 @@
 # .xprplugin 单文件格式（v1）
 
 > 用途：把一个插件目录（`plugin.json` + 文件）打成一个文件，便于分发、校验、安装。
-> 打包器：`sdk/node/xprpack.cjs`（Node 脚本，零依赖）
-> 读取方：主程序 `PluginPackage`（安装插件时解包到 `ExPlugin\<id>\`）
+> 打包器：`sdk/xprpack.cjs`（Node 脚本，零依赖）
+> 读取方：主程序 `PluginPackage`（客户端插件）与官方插件安装管理器 `OfficialPluginsSetup.cs`（客户端/服务端双实现）
 
 ```
 .xprplugin 文件
@@ -43,10 +43,22 @@
 1. 文件大小 ≥ 384 → 否则拒绝
 2. `magic` 匹配、`formatVersion == 1`、`headerSize == 384`、`payloadOffset == 384` → 否则拒绝
 3. `headerCrc32` 匹配偏移 `0..267` → 否则拒绝
-4. `payloadOffset + payloadSize <= 文件大小` → 否则拒绝
-5. `payload` 的 SHA-256 == `payloadSha256` → 否则拒绝
-6. 若 `flags` bit1 = 1：先解密 `payload`（见 §2.1），失败则拒绝
-7. zlib 解压得到 `archiveSize` 字节 → 否则拒绝
+4. `payloadSize <= 256 MiB`，且 `payloadOffset + payloadSize <= 文件大小` → 否则拒绝
+5. `archiveSize <= 256 MiB`、`fileCount <= 20000` → 否则拒绝
+6. `payload` 的 SHA-256 == `payloadSha256` → 否则拒绝
+7. 若 `flags` bit1 = 1：先解密 `payload`（见 §2.1），失败则拒绝
+8. zlib 解压，输出不得超过 `archiveSize`（且 `archiveSize <= 256 MiB`）→ 否则拒绝；解压结果长度必须等于 `archiveSize`
+
+### 输入上限（v1 读取方强制）
+
+| 项 | 上限 | 说明 |
+|---|---:|---|
+| `payloadSize` | 256 MiB | 压缩/加密后的 payload 字节数；读取方分配缓冲前检查 |
+| `archiveSize` | 256 MiB | 解压后 `XARCH1` 归档总字节数（即解压总量上限）；解压输出按声明值封顶 |
+| `fileCount` | 20000 | 头部与归档的条目数（两者必须相等且不超限） |
+| 单个 `dataSize` | 128 MiB | 单个条目的文件字节数 |
+
+读取方必须先检查上限再分配/解压，禁止仅按头部声明的数值预分配内存；打包器不得产出超过上述上限的包。
 
 ---
 
@@ -96,11 +108,13 @@ entryCount  4 字节  uint32 小端（== 头部 fileCount）
 
 ### 路径约束（打包器与读取方都要检查）
 
-- 非空，≤ 1024 字节，合法 UTF-8
+- 非空，UTF-8 编码后 ≤ 1024 字节，必须是合法 UTF-8
 - 不得以 `/` 开头、不得含 `\`、不得含 `:`（盘符）
-- 按 `/` 分段后不得出现 `.` 或 `..`
-- 同一路径不得重复
-- 不允许出现在父路径被文件占用的冲突（`a` 是文件又有 `a/b`）
+- 不得含控制字符或 Windows 非法字符 `< > " | ? *`
+- 按 `/` 分段后不得出现空段、`.` 或 `..`；任一段不得以空格或 `.` 结尾（Windows 会截断这类名字）
+- **大小写折叠去重**：路径按 Unicode 大小写折叠（不区分大小写）后必须唯一——`plugin.json` 与 `PLUGIN.JSON` 视为同一路径；折叠后也不允许出现「某条路径同时是文件又是目录」的冲突（`a` 是文件又有 `a/b`，包括大小写混写）
+- **Windows 保留设备名**：任一段取第一个 `.` 之前的部分并去掉尾部空格/点后，不区分大小写不得为 `CON`、`PRN`、`AUX`、`NUL`、`COM1`..`COM9`、`LPT1`..`LPT9`（带扩展名同样拒绝，如 `CON.txt`）
+- 同一路径不得重复（大小写不敏感比较）
 
 ### 必需文件（二选一）
 
@@ -110,13 +124,22 @@ entryCount  4 字节  uint32 小端（== 头部 fileCount）
 - `flags` bit0 与清单类型必须一致：`0` ⇔ `plugin.json`，`1` ⇔ `server-plugin.json`
 - 两类清单不能同时出现（以 `flags` 为准即可，但打包器只打其一声明的那个）
 
+### 安全边界（v1）
+
+- **v1 没有发布者签名**：`payloadSha256`、`manifestSha256` 与头部 `headerCrc32` 只用于发现**意外损坏或单向误改**；能改动文件的人可以同时重算这些哈希，它们**不能证明来源可信，也不能防止有意的篡改**。
+- `flags` bit1 的 AES-256-CBC 是**混淆级保护**（密钥内置），不是保密或认证边界。
+- `reserved` 区预留给后续版本（签名等）；在引入签名之前，信任只能来自用户/管理员主动确认。
+
 ---
 
 ## 3. 安装语义
 
 1. 全量校验通过前，**不写任何正式目录**
 2. 解包到 staging 目录（`ExPlugin\.staging-<rand>\`），逐个文件写
-3. 校验通过后，若 `ExPlugin\<id>` 已存在：询问覆盖；覆盖时先备份到 `ExPlugin\.backups\`（由面板逻辑负责），再替换
+3. 校验通过后，若 `ExPlugin\<id>` 已存在：
+   - 先停掉运行中的同 id 插件（宿主/安装器负责：客户端通过停止回调或要求退出主程序，安装器检测到 TYChat/Hub 正在运行时拒绝覆盖并提示先退出）；带锁文件不能强行替换
+   - 把旧目录备份到插件根目录的 `.backups\<id>-yyyyMMdd-HHmmss`（同秒重名在时间戳后接毫秒/数字、不插额外连字符，保持与插件管理面板「备份/还原」同一目录与命名格式）；备份保留，不随安装成功删除
+   - 用 staging 替换正式目录；替换失败时恢复旧目录并报错
 4. 失败时删除 staging，不留半成品
 
 ---
@@ -125,13 +148,13 @@ entryCount  4 字节  uint32 小端（== 头部 fileCount）
 
 ```powershell
 # 打一个插件目录（输出 <目录名>.xprplugin）
-node sdk\node\xprpack.cjs path\to\plugin
+node sdk\xprpack.cjs path\to\plugin
 
 # 指定输出
-node sdk\node\xprpack.cjs path\to\plugin -o dist\MyPlugin.xprplugin
+node sdk\xprpack.cjs path\to\plugin -o dist\MyPlugin.xprplugin
 
 # 查看一个包的信息
-node sdk\node\xprpack.cjs --info dist\MyPlugin.xprplugin
+node sdk\xprpack.cjs --info dist\MyPlugin.xprplugin
 ```
 
 打包器规则：
