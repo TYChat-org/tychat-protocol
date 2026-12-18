@@ -74,7 +74,8 @@
 | `HostWelcome` | 通知 | `{apiVersion:int, pluginId:string, permissions:[string], capabilities:[string], slots:[string]}` | 握手成功回执；收到后插件可开始发请求 |
 | `HostEvent` | 通知 | `{topic:string, payload:object, ts:int}` | 订阅事件推送，payload 见 §2 |
 | `HostPipelineInvoke` | **请求** | `{stage:"Inbound"\|"Outbound", message:object}` | 管道中间件；单插件超时 80 ms（超出按 pass 放行） |
-| `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户点了插件贡献的按钮；返回 `{}` 或 `{insertText:string}` |
+| `HostPanelPull` | 请求 | `{panelId:string}` | 面板首次可见时由内核发起；插件回 `{}` 并用 `UiPanelUpdate` 推送数据（超时 5 s） |
+| `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
 | `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
 | `HostShutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
 
@@ -101,8 +102,8 @@
 | `HostWelcome` / `HostEvent` / `HostShutdown` | host→ | ✅ |
 | `HostPipelineInvoke` | host→ | ✅（M4，单插件 80 ms 超时按 pass 放行） |
 | **`HostPing`** | host→ | ✅（M5 起每 30 s 对 Ready 插件发一次，2 s 无响应记「失联」日志） |
-| **`HostPanelPull`** | host→ | ❌ **未实现**：面板首次可见时主动拉数据，留 M3.5 |
-| **`HostUiAction`** | host→ | ❌ **未实现**：`ChatComposerToolbar` 槽位未接入，留 M3.5 |
+| **`HostPanelPull`** | host→ | ✅ 已实现：右侧插件面板首次可见时内核发请求（params `{panelId}`；插件回 `{}` 后用 `UiPanelUpdate` 推数据） |
+| **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
 
 未实现的方法请求会得到 `-32601`，插件应按「不支持」处理，不要重试。
 
@@ -272,6 +273,9 @@
 
 **推送时机**：面板首次可见时内核发 `HostPanelPull`，插件再回 `UiPanelUpdate`。
 **禁止**在 `Ready` 阶段主动推——N 个插件同时推 HTML 会让启动肉眼可见地卡。
+
+**UI 动作**：`html` 面板里的链接若为 `xpr://action/<actionId>`，宿主把它转为
+`HostUiAction { slot: "TabsRight", actionId, context: {} }` 发给插件；插件返回 `{ insertText }` 时宿主把文本插入消息输入框。
 
 ---
 
