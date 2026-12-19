@@ -66,6 +66,8 @@
 | `HostFileSendAsMessage` | `FileTransfer` | `{conversationId, file}` | `{id}` | 发送 `kind=file` 文件消息 |
 | `HostFileUpload` | `FileTransfer` | `{path}` | `{ok:true, meta}` / 错误 | 宿主代理上传（内置 `FileClient` 完成，进度走 `FileProgress`） |
 | `HostFileDownload` | `FileTransfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | 宿主代理下载（内置 `FileClient` 完成） |
+| `HostCapabilityList` | — | `{}` | `{capabilities:[{name, pluginId, ready}]}` | 列出已声明能力及提供者（同名能力先扫描到者生效） |
+| `HostCapabilityCall` | `CapabilityCall` | `{capability:string, params?:object}` | 任意对象结果 | 调用其他插件提供的能力（见 §6.5）；超时 5 s |
 
 ### 1.2 host → plugin（内核发起）
 
@@ -77,6 +79,7 @@
 | `HostPanelPull` | 请求 | `{panelId:string}` | 面板首次可见时由内核发起；插件回 `{}` 并用 `UiPanelUpdate` 推送数据（超时 5 s） |
 | `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
 | `HostCommandInvoke` | 请求 | `{command:string, args:string, conversationId?:string}` | 斜杠命令（见 §6.4）：用户输入 `/name args` 且命中 `contributes.commands` 时由内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
+| `HostCapabilityInvoke` | 请求 | `{capability:string, params?:object, caller:string}` | 插件间能力调用（见 §6.5）：提供者返回结果对象（超时 5 s） |
 | `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
 | `HostShutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
 
@@ -106,6 +109,8 @@
 | **`HostPanelPull`** | host→ | ✅ 已实现：右侧插件面板首次可见时内核发请求（params `{panelId}`；插件回 `{}` 后用 `UiPanelUpdate` 推数据） |
 | **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
 | **`HostCommandInvoke`** | host→ | ✅ 已实现：输入框 `/` 触发命令补全，回车执行；未授权命令不列出，内核拒绝调用 |
+| **`HostCapabilityList` / `HostCapabilityCall`** | →host | ✅ 已实现：能力表按清单 `capabilities` 声明（同名先扫描到者生效）；调用需 `CapabilityCall` 权限且已被授予，宿主转发到提供者 `HostCapabilityInvoke`（5 s 超时） |
+| **`HostCapabilityInvoke`** | host→ | ✅ 已实现：SDK `host.provide(name, handler)` 处理并回结果 |
 
 未实现的方法请求会得到 `-32601`，插件应按「不支持」处理，不要重试。
 
@@ -196,6 +201,7 @@
 | `ProcessSpawn` | 启动子进程 | 需授权 |
 | `Clipboard` | 读写剪贴板 | 需授权 |
 | `FileTransfer` | 文件传输：`host.file.*` 全部方法（含拿到文件服务 token） | 需授权；可读写服务端全部文件 |
+| `CapabilityCall` | 调用其他插件提供的能力（`HostCapabilityCall`） | 需授权 |
 
 > **强制范围说明（2026-12-16 对齐实现）**：内核只对经过 RPC 的受控方法做 fail-closed 拦截
 > （`ChatRead` / `ChatSendAsUser` / `Notify` / `FsReadAppdata` / `FsWriteAppdata` 等，
@@ -325,6 +331,25 @@
   - 未命中任何已注册命令的 `/xxx` → 照旧按普通消息发送。
   - 超时 5 s；插件未就绪时宿主提示失败、不发送。
 - SDK：`host.onCommand(name, (params) => ({ text } | { handled: true }))`。
+
+### 6.5 插件间能力调用（`capabilities` + `HostCapability*`）
+
+插件在清单的 `capabilities`（或 `contributes.capabilities`）里声明自己提供的能力名，运行时用 SDK `host.provide(name, handler)` 注册处理函数：
+
+```jsonc
+// 提供者 plugin.json
+{ "capabilities": ["greet"] }
+```
+```js
+// 提供者插件：handler(params, meta) 可返回对象或 Promise<对象>；meta.caller 是调用方插件 id
+host.provide('greet', (params) => ({ text: `hi ${params.name}` }));
+```
+
+- **能力名全局唯一**：扫描顺序先声明者生效，后到的同名声明被忽略（冲突拒绝注册）；`HostCapabilityList` 只列出生效能力。
+- **调用方权限**：清单 `permissions` 须声明 `CapabilityCall` 且被用户授予（见 §4.1），否则 `HostCapabilityCall` 返回 `-32003` + `data.required = "CapabilityCall"`。
+- 调用：`await host.callCapability('greet', { name: 'A' })` → 宿主向提供者发 `HostCapabilityInvoke { capability, params?, caller }`；提供者返回的对象作为结果。
+- 错误：能力不存在 / 提供者未 Ready → `-32005`；提供者超时或失败 → `-32001`（5 s）；调用自己的能力 → `-32004`（重入保护：禁止自调用；链式调用受 5 s 超时约束）。
+- 提供能力本身不需要权限（管理员信任模型）。
 
 ## 7. 示例插件骨架（Node，零依赖）
 

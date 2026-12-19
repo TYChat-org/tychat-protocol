@@ -84,6 +84,8 @@ inline constexpr const char *kProcessSpawn = "ProcessSpawn";
 inline constexpr const char *kClipboard = "Clipboard";
 /** 使用文件传输：host.file.* 全部方法 + 读取文件服务会话参数 */
 inline constexpr const char *kFileTransfer = "FileTransfer";
+/** 调用其他插件声明并注册的能力（HostCapabilityCall） */
+inline constexpr const char *kCapabilityCall = "CapabilityCall";
 } // namespace permissions
 
 /* ===========================================================================
@@ -105,6 +107,10 @@ inline constexpr const char *kHostStorageGet = "HostStorageGet";
 inline constexpr const char *kHostStorageSet = "HostStorageSet";
 inline constexpr const char *kHostStop = "HostStop";
 
+// 插件间能力调用（P1）
+inline constexpr const char *kHostCapabilityList = "HostCapabilityList";
+inline constexpr const char *kHostCapabilityCall = "HostCapabilityCall";
+
 // 文件传输（宿主代理 host.file.*）：会话参数 / 文件对话框 / 发送文件消息 / 代理传输
 inline constexpr const char *kHostFileService = "HostFileService";
 inline constexpr const char *kHostFilePickOpen = "HostFilePickOpen";
@@ -119,6 +125,7 @@ inline constexpr const char *kHostEvent = "HostEvent";
 inline constexpr const char *kHostPipelineInvoke = "HostPipelineInvoke";
 inline constexpr const char *kHostUiAction = "HostUiAction";
 inline constexpr const char *kHostCommandInvoke = "HostCommandInvoke";
+inline constexpr const char *kHostCapabilityInvoke = "HostCapabilityInvoke";
 inline constexpr const char *kHostPing = "HostPing";
 inline constexpr const char *kHostShutdown = "HostShutdown";
 inline constexpr const char *kHostPanelPull = "HostPanelPull";
