@@ -308,7 +308,7 @@
 - `type`：`string`（单行）、`text`（多行）、`int`、`bool`、`enum`（需 `options`）；未知类型按 `string` 处理。
 - `secret: true`：宿主用 Windows DPAPI（`CryptProtectData`，当前用户作用域）加密后写入 QSettings（形如 `dpapi:<base64>`）；`HostConfigGet` 读回时解密为明文交给插件。**宿主的确认框、日志与设置页不得显示明文**；非 Windows 平台暂按明文存储（仅开发用）。
 - `default`：用户尚未设置时的默认值。
-- 服务端插件的配置仍为自由键值，暂未统一到该 schema。
+- 服务端插件（`server-plugin.json`）同样支持 `contributes.configuration`（字段规则一致）：`host.config.set` 校验类型/枚举，`host.config.get` 在未设置且声明 `default` 时返回默认值，`host.config.template()` 生成配置模板；服务端配置写入本机 `ServerExPlugin/.config/<id>.json`（明文，管理员本机目录，不做 DPAPI）。
 
 ### 6.4 斜杠命令（`contributes.commands`）
 
