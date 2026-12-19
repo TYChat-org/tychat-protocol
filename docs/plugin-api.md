@@ -204,7 +204,7 @@
 ### 4.2 `ChatSendAsUser` 安全约定
 
 - 默认**不授予**：信任确认框与「授权管理…」里 `ChatSendAsUser` 默认不勾选，必须由用户显式勾选。
-- **`via` 标记目前仅在客户端本地视图**：`HostCallbacks::sendMessage` 给本地消息渲染「由 XX 插件代发」角标；网络消息不携带 `via`，Hub 也不落库（跨端 `via` 字段与 Hub 落库**尚未实现，规划**）。
+- **`via` 随消息跨端**：调用 `ChatSendAsUser` 时内核强制以插件清单 id 作为信封顶层 `via`（忽略插件入参，插件不能伪造）；`NetClient::sendMessage` 把 `via` 放进 `chat.send` 信封；Hub 校验格式（1–64 个 ASCII 字母数字 `._-`）后落库（`messages.via`），在 `chat.recv` / `sync.chunk` 回显；本地与其它客户端都显示「由 XX 插件代发」。`via` 是代发标注而非安全边界：普通客户端直接发协议帧时 Hub 无法证伪。
 - 未授予时调用 → `-32003`，`data.required = "ChatSendAsUser"`（已实现）。
 
 ---

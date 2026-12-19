@@ -82,6 +82,7 @@ m_buf.remove(0, 4 + n);
 | `from` | string | 条件 | 发送者 `user_id`。`hello` 阶段可为空串。 |
 | `to` | string | 条件 | 目标：频道 `#channel_id` 或私聊对端 `u_xxx`。握手类消息为空串。 |
 | `body` | object | 是 | 类型相关的负载，无负载时为 `{}`。 |
+| `via` | string | 否 | 代发插件 id（1–64 个 ASCII 字母数字 `._-`），仅「以用户身份代发」的消息携带。客户端内核用当前插件清单 id 强制填写（忽略插件入参）；Hub 校验格式后落库，并在 `chat.recv` / `sync.chunk` 中原样回显。**它是代发标注，不是安全边界**：普通客户端直接发协议帧时 Hub 无法证伪 `via`。 |
 
 > **三条铁律**
 > 1. 排序只认 `seq`，不认 `ts`（内网时钟可能偏差数分钟）。
@@ -106,7 +107,7 @@ m_buf.remove(0, 4 + n);
 
 | type | 方向 | body | 说明 |
 |---|---|---|---|
-| `chat.send` | C→S | `{kind:"text", text:string, reply_to?:string}` | 发送消息。`to` 必须是合法频道或私聊对端。 |
+| `chat.send` | C→S | `{kind:"text", text:string, reply_to?:string}` | 发送消息。`to` 必须是合法频道或私聊对端。信封可带可选顶层 `via`（代发插件 id，见 §2）；`via` 格式非法时服务端拒绝（错误帧），不落库不广播。 |
 | `chat.ack` | S→C | `{id:string, seq:int}` | 确认落库。`id` 回显客户端的消息 ID。 |
 | `chat.recv` | S→C | 完整信封 | 服务端推送给目标成员的消息，`seq` 已填充。 |
 
@@ -359,7 +360,7 @@ CREATE TABLE IF NOT EXISTS members (
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, channel TEXT NOT NULL, sender TEXT NOT NULL,
   seq INTEGER NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL,
-  body TEXT NOT NULL, reply_to TEXT
+  body TEXT NOT NULL, reply_to TEXT, via TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_channel_seq ON messages(channel, seq);
 
