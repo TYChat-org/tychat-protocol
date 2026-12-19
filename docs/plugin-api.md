@@ -345,7 +345,7 @@
 host.provide('greet', (params) => ({ text: `hi ${params.name}` }));
 ```
 
-- **能力名全局唯一**：扫描顺序先声明者生效，后到的同名声明被忽略（冲突拒绝注册）；`HostCapabilityList` 只列出生效能力。
+- **能力名全局唯一**：只认清单**显式声明**的 `capabilities`（顶层或 `contributes.capabilities`；老 `type` 自动派生的 `ServiceServer/tool/builtin` 不算可调用能力）；扫描顺序先声明者生效，后到的同名声明被忽略（冲突拒绝注册）；`HostCapabilityList` 只列出生效能力。
 - **调用方权限**：清单 `permissions` 须声明 `CapabilityCall` 且被用户授予（见 §4.1），否则 `HostCapabilityCall` 返回 `-32003` + `data.required = "CapabilityCall"`。
 - 调用：`await host.callCapability('greet', { name: 'A' })` → 宿主向提供者发 `HostCapabilityInvoke { capability, params?, caller }`；提供者返回的对象作为结果。
 - 错误：能力不存在 / 提供者未 Ready → `-32005`；提供者超时或失败 → `-32001`（5 s）；调用自己的能力 → `-32004`（重入保护：禁止自调用；链式调用受 5 s 超时约束）。
