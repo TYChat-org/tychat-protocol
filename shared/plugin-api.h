@@ -118,6 +118,7 @@ inline constexpr const char *kHostWelcome = "HostWelcome";
 inline constexpr const char *kHostEvent = "HostEvent";
 inline constexpr const char *kHostPipelineInvoke = "HostPipelineInvoke";
 inline constexpr const char *kHostUiAction = "HostUiAction";
+inline constexpr const char *kHostCommandInvoke = "HostCommandInvoke";
 inline constexpr const char *kHostPing = "HostPing";
 inline constexpr const char *kHostShutdown = "HostShutdown";
 inline constexpr const char *kHostPanelPull = "HostPanelPull";

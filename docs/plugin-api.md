@@ -76,6 +76,7 @@
 | `HostPipelineInvoke` | **请求** | `{stage:"Inbound"\|"Outbound", message:object}` | 管道中间件；单插件超时 80 ms（超出按 pass 放行） |
 | `HostPanelPull` | 请求 | `{panelId:string}` | 面板首次可见时由内核发起；插件回 `{}` 并用 `UiPanelUpdate` 推送数据（超时 5 s） |
 | `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
+| `HostCommandInvoke` | 请求 | `{command:string, args:string, conversationId?:string}` | 斜杠命令（见 §6.4）：用户输入 `/name args` 且命中 `contributes.commands` 时由内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
 | `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
 | `HostShutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
 
@@ -104,6 +105,7 @@
 | **`HostPing`** | host→ | ✅（M5 起每 30 s 对 Ready 插件发一次，2 s 无响应记「失联」日志） |
 | **`HostPanelPull`** | host→ | ✅ 已实现：右侧插件面板首次可见时内核发请求（params `{panelId}`；插件回 `{}` 后用 `UiPanelUpdate` 推数据） |
 | **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
+| **`HostCommandInvoke`** | host→ | ✅ 已实现：输入框 `/` 触发命令补全，回车执行；未授权命令不列出，内核拒绝调用 |
 
 未实现的方法请求会得到 `-32601`，插件应按「不支持」处理，不要重试。
 
@@ -301,6 +303,28 @@
 - `secret: true`：宿主用 Windows DPAPI（`CryptProtectData`，当前用户作用域）加密后写入 QSettings（形如 `dpapi:<base64>`）；`HostConfigGet` 读回时解密为明文交给插件。**宿主的确认框、日志与设置页不得显示明文**；非 Windows 平台暂按明文存储（仅开发用）。
 - `default`：用户尚未设置时的默认值。
 - 服务端插件的配置仍为自由键值，暂未统一到该 schema。
+
+### 6.4 斜杠命令（`contributes.commands`）
+
+清单可声明用户可在输入框直接输入的 `/<name>` 命令；宿主负责补全与解析，经 `HostCommandInvoke` 调用插件：
+
+```jsonc
+"contributes": {
+  "commands": [
+    { "name": "ping", "description": "测试插件存活", "argsHint": "[text]" },
+    { "name": "kick", "description": "管理操作", "permission": "ChatSendAsUser" }
+  ]
+}
+```
+
+- `name`：`[a-z][a-z0-9_-]{0,31}`（不含 `/`），跨插件全局唯一；重名时扫描顺序先者生效。
+- `description` / `argsHint`：仅补全列表展示（截断 120 / 40 字符）。
+- `permission`：可选；声明后只有插件**已信任且该权限被授予**时命令才出现在补全列表；调用时内核再次校验（未授权不向插件发请求）。
+- 交互：输入以 `/` 开头且尚未输入空格时弹出补全（按前缀过滤）；↑/↓ 选择，Tab 或回车补全为 `/name `，Esc 关闭。回车发送时宿主解析 `/name args`：
+  - 命中命令 → 发 `HostCommandInvoke {command, args, conversationId?}`；插件返回 `{text}` → 宿主把 text 当普通消息（走 Outbound 管道）发送；返回 `{handled:true}`（无 text）→ 视为已处理，清空输入框；返回 `{}` / `{handled:false}` → 宿主把原文本当普通消息发送（兼容旧做法：用 Outbound 管道拦截 `/ping`）。
+  - 未命中任何已注册命令的 `/xxx` → 照旧按普通消息发送。
+  - 超时 5 s；插件未就绪时宿主提示失败、不发送。
+- SDK：`host.onCommand(name, (params) => ({ text } | { handled: true }))`。
 
 ## 7. 示例插件骨架（Node，零依赖）
 
