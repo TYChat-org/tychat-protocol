@@ -276,6 +276,26 @@
 服务端插件通过 `host.send(channelId, text, { title, body, fields })`（第三参即 card）发送；`sendTo`/`broadcast` 的 `env.body.card` 原样保留。
 卡片只是消息 `body` 的一个可选字段：`hub` 的 `store`/`validateEnvelope` 无需新列（body 以 JSON 存取/转发）；客户端把消息 `card` 存到 `Message::card` 并以只读文本块渲染（`MessageModel` `CardRole` 已暴露原始对象，后续可替换为卡片气泡样式）。
 
+**消息渲染装饰（`body.decor`，P2 §4.2；v1 兼容新增，纯文本/只读）**
+
+`kind = "text"` 的消息体还可带可选 `decor` 对象，由插件提供渲染提示（客户端不自动联网抓取）：
+
+```jsonc
+"decor": {
+  "badges": [ { "text": "已翻译" }, { "text": "重要" } ],
+  "fold":   { "title": "展开详情", "text": "默认折叠的细节文本" },
+  "linkPreview": { "url": "https://example.com/a", "title": "示例链接", "description": "链接说明" }
+}
+```
+
+| 字段 | 上限 | 说明 |
+|---|---|---|
+| `badges` | ≤ 4 项；每项 `text` ≤ 24 字符（或直接字符串） | 消息角标（客户端显示在消息元信息里，如 `[已翻译]`） |
+| `fold` | `title` ≤ 80、`text` ≤ 4000 | 折叠块（客户端以 `▸ 标题` + 缩进正文的只读文本块呈现；可折叠 UI 待 v2/后续） |
+| `linkPreview` | `url` ≤ 500、`title` ≤ 120、`description` ≤ 300 | 链接预览文字（插件提供的信息，**宿主不自动抓取 URL**） |
+
+服务端插件：`host.send(channelId, text, card, decor)`（第四参为 decor；服务端 SDK `host.send(channelId, text, { card, decor })`）。`sendTo`/`broadcast` 的 `env.body.decor` 原样保留。客户端把 `body.decor` 存到 `Message::decor`，`MessageModel` 以 `DecorRole` 暴露原始对象，并渲染为 `MetaRole` 的角标 + `TextRole` 末尾的只读文本块（按上表截断）。
+
 ---
 
 ## 6. 面板契约
