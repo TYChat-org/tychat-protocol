@@ -126,6 +126,7 @@ inline constexpr const char *kHostPipelineInvoke = "HostPipelineInvoke";
 inline constexpr const char *kHostUiAction = "HostUiAction";
 inline constexpr const char *kHostCommandInvoke = "HostCommandInvoke";
 inline constexpr const char *kHostMessageAction = "HostMessageAction";
+inline constexpr const char *kHostCardAction = "HostCardAction";
 inline constexpr const char *kHostCapabilityInvoke = "HostCapabilityInvoke";
 inline constexpr const char *kHostSchedule = "HostSchedule";
 inline constexpr const char *kHostUnschedule = "HostUnschedule";

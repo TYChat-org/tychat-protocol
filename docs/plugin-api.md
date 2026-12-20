@@ -82,6 +82,7 @@
 | `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
 | `HostCommandInvoke` | 请求 | `{command:string, args:string, conversationId?:string}` | 斜杠命令（见 §6.4）：用户输入 `/name args` 且命中 `contributes.commands` 时由内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
 | `HostMessageAction` | 请求 | `{action:string, message:{id,sender,text,replyTo?,via?,seq?,ts?}}` | 消息右键动作（见 §6.6）：用户在消息上选择插件贡献的动作时由客户端内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
+| `HostCardAction` | 请求 | `{action:string, messageId:string, conversationId:string, values?:object}` | 交互式卡片按钮/表单提交（见 §5 卡片小节）：用户在客户端点击卡片动作或提交表单时由客户端内核发给 `card.plugin` 指定的插件；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
 | `HostScheduleTick` | 请求 | `{id:string, name:string, payload?:any, count:int}` | **服务端（hub 内核）**：定时任务到点发给插件（超时 5 s）；进程外 SDK `host.schedule()` 的 handler 在此被调用，返回 `{}` |
 | `HostCapabilityInvoke` | 请求 | `{capability:string, params?:object, caller:string}` | 插件间能力调用（见 §6.5）：提供者返回结果对象（超时 5 s） |
 | `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
@@ -114,6 +115,7 @@
 | **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
 | **`HostCommandInvoke`** | host→ | ✅ 已实现：输入框 `/` 触发命令补全，回车执行；未授权命令不列出，内核拒绝调用 |
 | **`HostMessageAction`** | host→ | ✅ 已实现（客户端）：消息列表右键菜单列出 `contributes.messageActions`（已授权）；触发后 `Kernel::invokeMessageAction`，返回 `{text}` 则当普通消息发送（走 Outbound 管道） |
+| **`HostCardAction`** | host→ | ✅ 已实现（客户端）：点击带 `card.actions` / `card.form` 的消息弹出交互对话框；选择动作/提交表单后 `Kernel::invokeCardAction` 发往 `card.plugin`；hub `host.send` 自动为 card 补 `plugin` 字段 |
 | **`HostSchedule` / `HostUnschedule` / `HostScheduleTick`** | host→ | ✅ 已实现：仅服务端内核（hub/kernel）；进程内 `host.schedule(name, fn, intervalMs, opts)` 直接回调，进程外 SDK 同签名走 HostSchedule + HostScheduleTick；参数/上限校验，插件停用或激活失败自动清理 |
 | **`HostCapabilityList` / `HostCapabilityCall`** | →host | ✅ 已实现：能力表按清单 `capabilities` 声明（同名先扫描到者生效）；调用需 `CapabilityCall` 权限且已被授予，宿主转发到提供者 `HostCapabilityInvoke`（5 s 超时） |
 | **`HostCapabilityInvoke`** | host→ | ✅ 已实现：SDK `host.provide(name, handler)` 处理并回结果 |
@@ -275,6 +277,39 @@
 约束：纯文本；发送方/宿主不对 `card` 做交互语义；读取方（客户端）渲染时按上表截断/丢弃非法项。未知 `card` 字段忽略。
 服务端插件通过 `host.send(channelId, text, { title, body, fields })`（第三参即 card）发送；`sendTo`/`broadcast` 的 `env.body.card` 原样保留。
 卡片只是消息 `body` 的一个可选字段：`hub` 的 `store`/`validateEnvelope` 无需新列（body 以 JSON 存取/转发）；客户端把消息 `card` 存到 `Message::card` 并以只读文本块渲染（`MessageModel` `CardRole` 已暴露原始对象，后续可替换为卡片气泡样式）。
+
+**交互式卡片（`body.card.actions` / `body.card.form`，P2 §4.1；v1 兼容新增字段）**
+
+`card` 在只读字段之外可带交互声明：
+
+```jsonc
+"card": {
+  "title": "审批请求", "body": "请确认发布 v1.2",
+  "plugin": "myapi",                       // 处理交互的插件 id；host.send 会自动补成发送方插件 id
+  "actions": [ { "id": "approve", "label": "批准" }, { "id": "reject", "label": "拒绝" } ],
+  "form": {
+    "fields": [
+      { "name": "reason", "label": "原因", "type": "text", "required": false, "placeholder": "可选" },
+      { "name": "env", "label": "环境", "type": "select", "options": [ { "value": "prod", "label": "生产" } ] },
+      { "name": "force", "label": "强制", "type": "checkbox" }
+    ],
+    "submitLabel": "提交", "submitAction": "submit"
+  }
+}
+```
+
+| 字段 | 上限 | 说明 |
+|---|---|---|
+| `plugin` | 插件 id（≤64） | 处理该卡片动作的插件；服务端插件 `host.send` 未指定时由 hub 自动填成发送方 id；`sendTo`/`broadcast` 需插件自行在 card 里填写 |
+| `actions` | ≤ 6 项；`id` ≤ 32（`[A-Za-z0-9._-]+`）、`label` ≤ 24 | 卡片按钮（只读卡片画成带框块里的 `[label]` 文本） |
+| `form` | ≤ 8 个字段；`fields[].name` ≤ 32（`[A-Za-z0-9_.-]+`）、`label` ≤ 40、`type` ∈ `text`/`textarea`/`checkbox`/`select`；`select.options` ≤ 20（`value` ≤ 64、`label` ≤ 40）；`placeholder` ≤ 60 | 表单字段；`required` 为真时空值不允许提交 |
+| `form.submitLabel` / `submitAction` | ≤ 24 / ≤ 32（缺省 `submit`） | 表单提交按钮文字与动作 id |
+
+- 交互流程：客户端在带 `actions`/`form` 的消息上响应点击（弹出交互对话框：按钮 + 表单字段；`select` 下拉、`checkbox` 勾选、`textarea` 多行）→
+  用户点击动作或提交表单 → 内核向 `card.plugin` 发 `HostCardAction {action, messageId, conversationId, values?}`（超时 5 s；`values` 只在表单提交/带表单时提供，按字段 `name` 取值）。
+- 插件返回 `{text}` → 客户端把 text 当普通消息发送（走 Outbound 管道）；`{handled:true}` → 视为已处理；`{}`/`{handled:false}` → 无操作（插件也可在处理器里改用 `host.send` 发新消息/更新卡片）。
+- 宿主不替插件做任何授权判断（用户主动点击即视为同意发起调用）；插件未运行/未就绪时客户端提示失败。
+- 未做：卡片就地状态更新（已点击禁用/结果回填到原消息）；当前交互结果要么发普通消息、要么由插件用新消息呈现。
 
 **消息渲染装饰（`body.decor`，P2 §4.2；v1 兼容新增，纯文本/只读）**
 
