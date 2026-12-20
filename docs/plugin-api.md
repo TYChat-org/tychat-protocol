@@ -34,7 +34,7 @@
 | 机制 | 模型 | 预算 | 失败处理 |
 |---|---|---|---|
 | 事件 `HostEvent` | **异步投递**，不等回包 | 主线程只入队，< 1 ms | 队列积压丢最旧 + 记 `PluginError` |
-| 管道 `HostPipelineInvoke` | **同步**（按优先级串行） | 单插件 80 ms（`kPipelinePluginTimeoutMs`）＋调用方总预算（Outbound 120 ms） | 超时按 `pass` 放行；**无熔断计数**（未实现）；并发请求进入上限 4 的 FIFO 队列，满则立即回 `busy=true` 明确拒绝 |
+| 管道 `HostPipelineInvoke` | **同步**（按优先级串行） | 单插件 80 ms（`kPipelinePluginTimeoutMs`）＋调用方总预算（Outbound 120 ms） | 超时按 `pass` 放行；**客户端 `PipelineService` 有超时计数/熔断**：连续超时 3 次 → 熔断该插件 30 s（期间从参与者中跳过，到期自动恢复；成功回包清零计数）；并发请求进入上限 4 的 FIFO 队列，满则立即回 `busy=true` 明确拒绝 |
 | 请求 `plugin → host` | 异步，带超时 | 默认 10 s | 超时回 `-32001` |
 
 > **红线：任何在内核主线程上等待插件回包的代码路径都是 bug。**
