@@ -256,6 +256,26 @@
   "senderName": "张三", "text": "hi", "seq": 128, "at": 1700000000000, "via": "hub" }
 ```
 
+**只读消息卡片（`body.card`，P2 §4.1 最小版；v1 兼容新增）**
+
+`kind = "text"` 的消息体可带一个可选 `card` 对象，用于展示**只读卡片**（无按钮、无表单、无交互）：
+
+```jsonc
+{ "kind": "text", "text": "卡片说明", 
+  "card": { "title": "构建结果", "body": "全部通过", 
+            "fields": [ { "label": "耗时", "value": "3.2s" }, { "label": "状态", "value": "成功" } ] } }
+```
+
+| 字段 | 上限 | 说明 |
+|---|---|---|
+| `title` | ≤ 120 字符 | 卡片标题（可选） |
+| `body` | ≤ 4000 字符 | 卡片正文（可选，纯文本，可含换行） |
+| `fields` | ≤ 20 项 | 键值列表（可选）；每项 `label` ≤ 40 字符、`value` ≤ 200 字符 |
+
+约束：纯文本；发送方/宿主不对 `card` 做交互语义；读取方（客户端）渲染时按上表截断/丢弃非法项。未知 `card` 字段忽略。
+服务端插件通过 `host.send(channelId, text, { title, body, fields })`（第三参即 card）发送；`sendTo`/`broadcast` 的 `env.body.card` 原样保留。
+卡片只是消息 `body` 的一个可选字段：`hub` 的 `store`/`validateEnvelope` 无需新列（body 以 JSON 存取/转发）；客户端把消息 `card` 存到 `Message::card` 并以只读文本块渲染（`MessageModel` `CardRole` 已暴露原始对象，后续可替换为卡片气泡样式）。
+
 ---
 
 ## 6. 面板契约
