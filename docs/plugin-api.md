@@ -326,8 +326,8 @@
 | 字段 | 上限 | 说明 |
 |---|---|---|
 | `badges` | ≤ 4 项；每项 `text` ≤ 24 字符（或直接字符串） | 消息角标（客户端显示在消息元信息里，如 `[已翻译]`） |
-| `fold` | `title` ≤ 80、`text` ≤ 4000 | 折叠块（客户端以 `▸ 标题` + 缩进正文的只读文本块呈现；可折叠 UI 待 v2/后续） |
-| `linkPreview` | `url` ≤ 500、`title` ≤ 120、`description` ≤ 300 | 链接预览文字（插件提供的信息，**宿主不自动抓取 URL**） |
+| `fold` | `title` ≤ 80、`text` ≤ 4000 | 折叠块（客户端**已实现点击展开/收起**，2026-12-21：折叠态显示 `▸ 标题（点击展开）`，展开态显示 `▾ 标题（点击收起）` + `│ 行` 正文；点击带 `decor.fold` 的消息即切换，按消息 id 记忆状态） |
+| `linkPreview` | `url` ≤ 500、`title` ≤ 120、`description` ≤ 300 | 链接预览文字（插件提供的信息，**宿主不自动抓取 URL**）；客户端点击带此预览的消息会在系统浏览器打开 `http`/`https` URL（其它协议忽略；若消息同时有 `actions`/`form`/`fold`，点击优先给卡片交互或折叠切换） |
 
 服务端插件：`host.send(channelId, text, card, decor)`（第四参为 decor；服务端 SDK `host.send(channelId, text, { card, decor })`）。`sendTo`/`broadcast` 的 `env.body.decor` 原样保留。客户端把 `body.decor` 存到 `Message::decor`，`MessageModel` 以 `DecorRole` 暴露原始对象，并渲染为 `MetaRole` 的角标 + `TextRole` 末尾的只读文本块（按上表截断）。
 
