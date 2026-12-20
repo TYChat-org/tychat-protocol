@@ -56,6 +56,8 @@
 | `UiStatusbarSet` | — | `{slot:"StatusbarLeft"\|"StatusbarRight", text:string, ttlMs?:int}` | `{}` | 状态栏文本 |
 | `UiPanelUpdate` | — | `{panelId:string, kind:"html"\|"kv", ...}` | `{}` | 刷新自己的面板，schema 见 §6.2 |
 | `HostConfigGet` | — | `{key:string}` | `{value:any}` | 插件私有配置（`QSettings: plugins/<id>/`） |
+| `HostSchedule` | — | `{name:string, intervalMs:int, once?:boolean, payload?:any, id?:string}` | `{id:string}` | **服务端（hub 内核）**：注册定时任务（`intervalMs` 1000..86400000；每插件最多 32 个；同 id 覆盖；插件停用时内核清理） |
+| `HostUnschedule` | — | `{id:string}` | `{}` | **服务端（hub 内核）**：取消定时任务 |
 | `HostConfigSet` | — | `{key:string, value:any}` | `{}` | 写插件私有配置 |
 | `HostStorageGet` | `FsReadAppdata` | `{key:string}` | `{value:any}` | 私有 KV 存储 |
 | `HostStorageSet` | `FsWriteAppdata` | `{key:string, value:any}` | `{}` | 私有 KV 存储 |
@@ -79,6 +81,7 @@
 | `HostPanelPull` | 请求 | `{panelId:string}` | 面板首次可见时由内核发起；插件回 `{}` 并用 `UiPanelUpdate` 推送数据（超时 5 s） |
 | `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
 | `HostCommandInvoke` | 请求 | `{command:string, args:string, conversationId?:string}` | 斜杠命令（见 §6.4）：用户输入 `/name args` 且命中 `contributes.commands` 时由内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
+| `HostScheduleTick` | 请求 | `{id:string, name:string, payload?:any, count:int}` | **服务端（hub 内核）**：定时任务到点发给插件（超时 5 s）；进程外 SDK `host.schedule()` 的 handler 在此被调用，返回 `{}` |
 | `HostCapabilityInvoke` | 请求 | `{capability:string, params?:object, caller:string}` | 插件间能力调用（见 §6.5）：提供者返回结果对象（超时 5 s） |
 | `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
 | `HostShutdown` | 通知 | `{reason:string}` | 优雅退出请求，3 s 内未退出则 terminate |
@@ -109,6 +112,7 @@
 | **`HostPanelPull`** | host→ | ✅ 已实现：右侧插件面板首次可见时内核发请求（params `{panelId}`；插件回 `{}` 后用 `UiPanelUpdate` 推数据） |
 | **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
 | **`HostCommandInvoke`** | host→ | ✅ 已实现：输入框 `/` 触发命令补全，回车执行；未授权命令不列出，内核拒绝调用 |
+| **`HostSchedule` / `HostUnschedule` / `HostScheduleTick`** | host→ | ✅ 已实现：仅服务端内核（hub/kernel）；进程内 `host.schedule(name, fn, intervalMs, opts)` 直接回调，进程外 SDK 同签名走 HostSchedule + HostScheduleTick；参数/上限校验，插件停用或激活失败自动清理 |
 | **`HostCapabilityList` / `HostCapabilityCall`** | →host | ✅ 已实现：能力表按清单 `capabilities` 声明（同名先扫描到者生效）；调用需 `CapabilityCall` 权限且已被授予，宿主转发到提供者 `HostCapabilityInvoke`（5 s 超时） |
 | **`HostCapabilityInvoke`** | host→ | ✅ 已实现：SDK `host.provide(name, handler)` 处理并回结果 |
 
