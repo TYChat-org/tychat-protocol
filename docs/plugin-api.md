@@ -81,6 +81,7 @@
 | `HostPanelPull` | 请求 | `{panelId:string}` | 面板首次可见时由内核发起；插件回 `{}` 并用 `UiPanelUpdate` 推送数据（超时 5 s） |
 | `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
 | `HostCommandInvoke` | 请求 | `{command:string, args:string, conversationId?:string}` | 斜杠命令（见 §6.4）：用户输入 `/name args` 且命中 `contributes.commands` 时由内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
+| `HostMessageAction` | 请求 | `{action:string, message:{id,sender,text,replyTo?,via?,seq?,ts?}}` | 消息右键动作（见 §6.6）：用户在消息上选择插件贡献的动作时由客户端内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
 | `HostScheduleTick` | 请求 | `{id:string, name:string, payload?:any, count:int}` | **服务端（hub 内核）**：定时任务到点发给插件（超时 5 s）；进程外 SDK `host.schedule()` 的 handler 在此被调用，返回 `{}` |
 | `HostCapabilityInvoke` | 请求 | `{capability:string, params?:object, caller:string}` | 插件间能力调用（见 §6.5）：提供者返回结果对象（超时 5 s） |
 | `HostPing` | 请求 | `{}` | 健康检查，2 s 无响应记一次失联 |
@@ -112,6 +113,7 @@
 | **`HostPanelPull`** | host→ | ✅ 已实现：右侧插件面板首次可见时内核发请求（params `{panelId}`；插件回 `{}` 后用 `UiPanelUpdate` 推数据） |
 | **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
 | **`HostCommandInvoke`** | host→ | ✅ 已实现：输入框 `/` 触发命令补全，回车执行；未授权命令不列出，内核拒绝调用 |
+| **`HostMessageAction`** | host→ | ✅ 已实现（客户端）：消息列表右键菜单列出 `contributes.messageActions`（已授权）；触发后 `Kernel::invokeMessageAction`，返回 `{text}` 则当普通消息发送（走 Outbound 管道） |
 | **`HostSchedule` / `HostUnschedule` / `HostScheduleTick`** | host→ | ✅ 已实现：仅服务端内核（hub/kernel）；进程内 `host.schedule(name, fn, intervalMs, opts)` 直接回调，进程外 SDK 同签名走 HostSchedule + HostScheduleTick；参数/上限校验，插件停用或激活失败自动清理 |
 | **`HostCapabilityList` / `HostCapabilityCall`** | →host | ✅ 已实现：能力表按清单 `capabilities` 声明（同名先扫描到者生效）；调用需 `CapabilityCall` 权限且已被授予，宿主转发到提供者 `HostCapabilityInvoke`（5 s 超时） |
 | **`HostCapabilityInvoke`** | host→ | ✅ 已实现：SDK `host.provide(name, handler)` 处理并回结果 |
@@ -354,6 +356,26 @@ host.provide('greet', (params) => ({ text: `hi ${params.name}` }));
 - 调用：`await host.callCapability('greet', { name: 'A' })` → 宿主向提供者发 `HostCapabilityInvoke { capability, params?, caller }`；提供者返回的对象作为结果。
 - 错误：能力不存在 / 提供者未 Ready → `-32005`；提供者超时或失败 → `-32001`（5 s）；调用自己的能力 → `-32004`（重入保护：禁止自调用；链式调用受 5 s 超时约束）。
 - 提供能力本身不需要权限（管理员信任模型）。
+
+### 6.6 消息右键动作（`contributes.messageActions`）
+
+清单 `contributes.messageActions[]` 声明消息上的右键动作：
+
+```json
+"contributes": {
+  "messageActions": [
+    { "id": "translate", "title": "翻译", "permission": "Notify" }
+  ]
+}
+```
+
+- `id`：`[a-z][a-z0-9_-]{0,31}`；跨插件同名 id 时扫描顺序先者生效（冲突后到者忽略）；非法/重复（同插件内）跳过。
+- `title`：菜单里显示的文字（≤60；缺省用 id）。
+- `permission`：可选；声明后只有插件已信任且该权限被授予时动作才出现在右键菜单，调用时内核再次校验（未授权不发请求）。
+- 右侧列表（`MessageModel` 的快照）→ 菜单项 `title`；点击后内核发
+  `HostMessageAction {action:id, message:{id, sender, text, replyTo?, via?, seq?, ts?}}`（超时 5 s）。
+- 插件返回 `{text}` → 宿主把 text 当普通消息发送（仍走 Outbound 管道）；返回 `{handled:true}`（无 text）→ 视为已处理；`{}`/`{handled:false}` → 无操作。
+- 实现：客户端 `Manifest` 解析 + `Kernel::messageActions()/invokeMessageAction()` + `MainWindow` 消息视图右键菜单；服务端内核不使用该扩展点（清单中忽略）。
 
 ## 7. 示例插件骨架（Node，零依赖）
 
