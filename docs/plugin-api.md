@@ -173,7 +173,7 @@
 | `TabsRight` | 右侧标签页 | 面板 | `html` / `kv` / `builtin.manager` / `log` |
 | `StatusbarLeft` | 底部状态栏左 | 纯文本 | 原生标签 |
 | `StatusbarRight` | 底部状态栏右 | 纯文本 | 原生标签 |
-| `ChatComposerToolbar` | 输入框工具条 | 按钮 | 原生按钮 |
+| `ChatComposerToolbar` | 输入框工具条 | 菜单项（`contributes.menus[] slot="ChatComposerToolbar"`；`label` 作按钮文字、`action` 作 HostUiAction 的 actionId） | 原生按钮（客户端已实现，2026-12-21）；点击发 `HostUiAction{slot:"ChatComposerToolbar", actionId, context:{conversationId}}`，返回 `{insertText}` 插入输入框 |
 
 ---
 
