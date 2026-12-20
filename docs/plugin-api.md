@@ -309,7 +309,8 @@
   用户点击动作或提交表单 → 内核向 `card.plugin` 发 `HostCardAction {action, messageId, conversationId, values?}`（超时 5 s；`values` 只在表单提交/带表单时提供，按字段 `name` 取值）。
 - 插件返回 `{text}` → 客户端把 text 当普通消息发送（走 Outbound 管道）；`{handled:true}` → 视为已处理；`{}`/`{handled:false}` → 无操作（插件也可在处理器里改用 `host.send` 发新消息/更新卡片）。
 - 宿主不替插件做任何授权判断（用户主动点击即视为同意发起调用）；插件未运行/未就绪时客户端提示失败。
-- - 客户端本地已处理状态（2026-12-21 补）：用户成功触发某个 `actions[].id` / 提交表单（`form.submitAction`）后，客户端在原消息卡片块上回填标记（`[✓ label]`、`表单：…（✓ 已提交）`），再次点击不显示已处理的动作；状态仅在本地当前会话内（内存，不持久化、不跨端）。
+- - 客户端插件发卡片（2026-12-21 补）：`ChatSendAsUser` params 可带可选 `card` 对象（非对象 → `-32602`）；客户端内核**强制** `card.plugin = 发起插件 id`（忽略入参）；Hub 落库/转发 `body.card`（须为对象且 ≤16 KiB，否则 `BAD_FRAME`/`PAYLOAD_TOO_LARGE`）。服务端 `host.sendTo`/`host.broadcast` 的 `env.body.card` 未填 `plugin` 时内核同样自动补发送方 id。注意：客户端插件发出的卡片只有安装了该插件的端能交互（其它端点击会提示插件未运行/未响应）；普通用户目前没有创作卡片的消息输入 UI（仍只能由插件发起）。
+- 客户端本地已处理状态（2026-12-21 补）：用户成功触发某个 `actions[].id` / 提交表单（`form.submitAction`）后，客户端在原消息卡片块上回填标记（`[✓ label]`、`表单：…（✓ 已提交）`），再次点击不显示已处理的动作；状态仅在本地当前会话内（内存，不持久化、不跨端）。
 
 **消息渲染装饰（`body.decor`，P2 §4.2；v1 兼容新增，纯文本/只读）**
 
