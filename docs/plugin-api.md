@@ -155,7 +155,7 @@
 | `ChatMessageAcked` | `id` (string), `seq` (int) | ✅ 已发布（MainWindow，收到服务端 ack） |
 | `FileUploaded` | `file` `{name,size,sha256}` | ✅ 已发布（MainWindow，上传完成） |
 | `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ✅ 已发布（MainWindow，文件传输进度） |
-| `ThemeChanged` | `mode` (`"light"`\|`"dark"`) | ✅ 已发布（MainWindow，主题切换） |
+| `ThemeChanged` | `mode` (`"light"`\|`"dark"`), `theme` (string：`"default"` 或 `"plugin:<pluginId>:<themeId>"`) | ✅ 已发布（MainWindow，主题切换/选择插件主题） |
 | `PluginError` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
 
 > 14 个事件均已发布（未订阅的主题依旧不会发送）；其中 `AppReady` 是粘性事件：之后才握手订阅的插件在订阅生效时补收一次最新值。
@@ -453,6 +453,31 @@ host.provide('greet', (params) => ({ text: `hi ${params.name}` }));
   `HostMessageAction {action:id, message:{id, sender, text, replyTo?, via?, seq?, ts?}}`（超时 5 s）。
 - 插件返回 `{text}` → 宿主把 text 当普通消息发送（仍走 Outbound 管道）；返回 `{handled:true}`（无 text）→ 视为已处理；`{}`/`{handled:false}` → 无操作。
 - 实现：客户端 `Manifest` 解析 + `Kernel::messageActions()/invokeMessageAction()` + `MainWindow` 消息视图右键菜单；服务端内核不使用该扩展点（清单中忽略）。
+
+### 6.7 主题贡献（`contributes.themes`）
+
+插件可在清单里声明配色主题（纯数据，无代码执行）：
+
+```jsonc
+"contributes": {
+  "themes": [
+    { "id": "night", "name": "夜空", "base": "light",
+      "colors": { "windowBg": "#112233", "accent": "#445566" } }
+  ]
+}
+```
+
+| 字段 | 上限/规则 | 说明 |
+|---|---|---|
+| `id` | `[a-z][a-z0-9_-]{0,31}`；同插件内重名跳过 | 主题标识；客户端菜单 key 为 `plugin:<pluginId>:<themeId>` |
+| `name` | ≤ 40 字符，缺省用 `id` | 菜单显示名 |
+| `base` | `light` / `dark`（缺省 `dark`） | 基底（深/浅内置色板）；`colors` 覆盖在其上 |
+| `colors` | 对象；键仅认 19 个主题字段；值必须 `#rrggbb`（否则忽略该字段）；空对象 → 该主题被丢弃；每插件最多 8 个主题 | 颜色覆盖：`windowBg panelBg inputBg text textDim border accent selectionBg selectionText buttonBg buttonHover bubbleMine bubbleMineText bubbleOther bubbleOtherText danger online offline avatarText` |
+
+- 客户端扫描到合法清单即把主题列入「主题」菜单（不要求插件已激活/已信任——只影响配色，不涉及权限调用）；选中立即生效并持久化到 `QSettings`（`ui/themeKey`）；
+  选中的主题被移除（插件被删/清单变化）时回退默认（跟随系统）。
+- `ThemeChanged` 事件 payload 在原有 `mode`（`"light"`/`"dark"`，实际生效的深浅）之外新增 `theme`（`"default"` 或 `"plugin:<pluginId>:<themeId>"`），字段为兼容新增。
+
 
 ## 7. 示例插件骨架（Node，零依赖）
 
