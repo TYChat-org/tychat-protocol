@@ -1,11 +1,11 @@
 # 文件传输插件契约（服务端 `FileTransferServerTool` + 客户端 `TYChatFileTransfer`）
 
-> 状态：2026-12-16 定稿（与实现同步）
+> 状态：2026-12-16 定稿；2026-12-29 客户端主程序彻底外移（不再内置 FileClient / 上传下载代理 / 内置附件按钮 / 双击下载）
 > 关联：[plugin-api.md](plugin-api.md)（XPR 客户端契约）；服务端内核说明见 `tychat-hub` 仓的 `docs/server-plugin-kernel.md`。
 > 结论：文件传输拆成两个插件——
 > 服务端 **`FileTransferServerTool`**（XPR-Server 插件，提供能力 `FileTransfer`）；
 > 客户端 **`TYChatFileTransfer`**（XPR 客户端插件，走 `host.file.*` 宿主代理 + 自实现 Node HTTP/Range）。
-> 协议层不变：`auth.ok` 的 `file_port`/`file_token`/`max_file_size` 与 HTTP 接口保持兼容，旧客户端零改动。
+> 协议层不变：`auth.ok` 的 `file_port`/`file_token`/`max_file_size` 与 HTTP 接口保持兼容；旧客户端（2026-12-29 之前）仍内置 FileClient，按其节奏升级。
 
 ---
 
@@ -51,14 +51,15 @@ Hub 侧调用点（`server/hub.js`）：
 
 ---
 
-## 2. 客户端 `host.file.*`（宿主代理，XPR 客户端插件 → 宿主）
+## 2. 客户端 `host.file.*`（宿主能力，XPR 客户端插件 → 宿主）
 
 - 权限：**`FileTransfer`**（清单 `permissions` 中声明、用户在确认框勾选后才被授予）。
   未授权调用 → `-32003`，`error.data.required = "FileTransfer"`。
 - 内核（`RpcDispatcher`）只做参数校验、权限检查并**转发到主程序 `HostCallbacks`**
   （`PluginManager::setHostCallbacks`），不实现文件逻辑。
-- 主程序内置 `FileClient` 保留为「协议解析 + 代理执行器」：代理上传/下载由它实际完成
-  （含 `.part` 断点续传）；`HostFileService` 让 Node 插件也能自己发 HTTP/Range。
+- **主程序不含文件传输实现（2026-12-29 起）**：没有 `FileClient`、上传/下载网络代码、内置附件按钮、
+  双击文件消息下载，也没有 `HostFileUpload`/`HostFileDownload` 代理（这两个方法已废弃，调用返回 `-32601`，
+  常量只为 v1 兼容保留）。传输（HTTP 上传、Range 断点续传下载）全部由客户端插件 `TYChatFileTransfer` 在 Node 中实现。
 
 | 方法（插件 → 宿主） | 参数 | 结果 | 说明 |
 |---|---|---|---|
@@ -66,24 +67,21 @@ Hub 侧调用点（`server/hub.js`）：
 | `HostFilePickOpen` | `{}` | `{path}` 或 `{cancelled:true}` | 宿主弹「选择文件」对话框；返回用户选中的本地绝对路径 |
 | `HostFilePickSave` | `{suggestedName?}` | `{path}` 或 `{cancelled:true}` | 宿主弹「保存文件」对话框 |
 | `HostFileSendAsMessage` | `{conversationId, file:{id,name,size,mime?,sha256?}}` | `{id}` | 以**当前用户**身份发送 `kind=file` 消息（宿主调用 `NetClient::sendFileMessage`）；`file` 只投影 `id/name/size/mime/sha256` |
-| `HostFileUpload` | `{path}` | 完成后 `{ok:true, meta}`；失败 `-32004` | **宿主代理上传**：主程序用内置 `FileClient` 上传 `path`，进度走 `FileProgress` 事件，完成后回包 |
-| `HostFileDownload` | `{fileId, savePath}` | 完成后 `{ok:true, savePath}`；失败 `-32004` | **宿主代理下载**：主程序用内置 `FileClient` 下载到 `savePath`（支持 `.part` 续传） |
+| `HostFileUpload` | `{path}` | 已废弃：`-32601` | **已移除**（2026-12-29）：宿主不再实现（`RpcDispatcher` 未知方法返回 `-32601`）。常量保留兼容 v1；用 `HostFileService` 取参数后自实现 HTTP |
+| `HostFileDownload` | `{fileId, savePath}` | 已废弃：`-32601` | **已移除**（2026-12-29）：同上 |
 
-事件（宿主 → 插件，发布点：`tychat-client` 仓的 `client/src/ui/MainWindow.cpp`）：
+事件（宿主 → 插件；2026-12-29 起宿主不再发布文件传输相关事件）：
 
 | topic | payload | 说明 |
 |---|---|---|
-| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | 代理上传/下载进度（以及内置附件按钮的进度） |
+| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ❌ 已移除（2026-12-29 起宿主不再发布；插件用 `UiStatusbarSet` 提示进度） |
 
-### 2.1 两条传输路径
+### 2.1 传输路径（唯一：插件自实现）
 
-1. **插件自实现（`TYChatFileTransfer` 采用）**：
-   `HostFileService` 取 `{host,port,token,maxSize}` → Node 插件用自己的 HTTP 客户端
-   `POST /api/files` / `GET /api/files/:id`（含 `Range` 续传：206 追加 `.part`、200 截断重下、416 清理残片）；
-   文件选择/保存走 `HostFilePickOpen` / `HostFilePickSave`；发消息走 `HostFileSendAsMessage`。
-2. **宿主代理（兜底/内置 UI）**：
-   `HostFileUpload` / `HostFileDownload` 由主程序内置 `FileClient` 实际完成，进度事件
-   `FileProgress`，异步完成后按原 RPC id 回包。当前同一时刻只允许一个代理传输任务。
+`TYChatFileTransfer` 从 `HostFileService` 取 `{host,port,token,maxSize}` → Node 插件用自己的 HTTP 客户端
+`POST /api/files` / `GET /api/files/:id`（含 `Range` 续传：206 追加 `.part`、200 截断重下、416 清理残片）；
+文件选择/保存走 `HostFilePickOpen` / `HostFilePickSave`；发消息走 `HostFileSendAsMessage`。
+宿主代理上传/下载（`HostFileUpload` / `HostFileDownload`）已于 2026-12-29 移除；主程序也不再发布 `FileProgress`/`FileUploaded`。
 
 ### 2.2 安全边界
 
@@ -91,20 +89,21 @@ Hub 侧调用点（`server/hub.js`）：
   确认框里应明确提示：该权限可读写当前服务上的全部文件（token 是用户维度）。
 - 进程外插件仍可直接 `require('node:fs')` 绕过非 RPC 权限——`FileTransfer` 保护的是
   「拿不到 token 就无法调用文件服务」这条 RPC 路径，不阻止插件直接访问本机文件。
-- `HostFileUpload/download` 只接受宿主可读/可写的路径；`upload` 路径来自 `pickOpen` 的
-  用户选择（或插件自有数据目录）。
+- `HostFilePickOpen/Save` 只返回用户当前选中的路径；`HostFileSendAsMessage` 只投影
+  `id/name/size/mime/sha256`（见上表）。
 
 ---
 
 ## 3. 客户端插件：`TYChatFileTransfer`
 
-参考实现：`examples/ExPlugin/TYChatFileTransfer/`（可复制到 `ExPlugin/TYChatFileTransfer/` 启用）。
+参考实现：`plugins/file-transfer/client/`（`tychat-plugins` 仓；正式发行包由 `scripts/package.ps1` 复制到 `ExPlugin/TYChatFileTransfer/`）。
 
 - 清单：`runtime.type = "process"`, `entry = "node.exe"`, `args = ["main.cjs"]`, `stdio = "rpc"`；
   `permissions = ["FileTransfer", "ChatRead"]`；`subscriptions = ["ChatMessageInbound"]`。
 - 行为：
-  - 收到文本消息 `!file` → `HostFilePickOpen` → Node HTTP 上传（带 `FileProgress` 风格的状态栏提示）→ `HostFileSendAsMessage` 发文件消息；
-  - 收到 `kind:file` 入站消息 → `HostFileService` → 下载到插件数据目录（`.part` + `Range` 续传）→ 完成后 `UiStatusbarSet` 提示。
+  - 上传：输入框工具条「文件」按钮或 `/file` 命令 → `HostFilePickOpen` → Node HTTP 上传（`UiStatusbarSet` 状态栏提示）→ `HostFileSendAsMessage` 发文件消息；收到文本 `!file` 也触发同一流程；
+  - 下载（消息右键动作 `save-file`，「保存文件到…」，权限 `FileTransfer`）：`HostMessageAction`（`message` 带 `kind:"file"` 与 `file`）→ `HostFilePickSave` → Node HTTP 下载（`.part` + `Range` 续传）到所选路径 → `UiStatusbarSet` 提示；
+  - 收到 `kind:file` 入站消息 → `HostFileService` → 自动下载到插件数据目录 `downloads/`（`.part` + `Range` 续传）→ 完成后 `UiStatusbarSet` 提示。
 - 传输逻辑抽在 `lib/transfer.cjs`（纯 Node，可用 `node --test` 配合本地 mock HTTP 服务验证）。
 
 ---
@@ -112,6 +111,7 @@ Hub 侧调用点（`server/hub.js`）：
 ## 4. 兼容性
 
 - 协议：`auth.ok` 字段、HTTP 路径、文件消息 body 不变。
-- 旧客户端：继续用内置 `FileClient`，不依赖客户端插件。
+- 旧客户端（2026-12-29 之前）：继续用内置 `FileClient`，不依赖客户端插件。
+- 2026-12-29 起的新客户端主程序不含文件传输实现：未安装/未启用 `TYChatFileTransfer` 时没有上传/下载入口；正式发行包随包附带该插件到 `ExPlugin/TYChatFileTransfer/`。
 - 旧服务端插件 id `files` 已更名为 `FileTransferServerTool`；能力名 `FileTransfer` 未变。
   已信任过 `files` 的服务器升级后需重新 `trust FileTransferServerTool`（清单/ID 变更）。

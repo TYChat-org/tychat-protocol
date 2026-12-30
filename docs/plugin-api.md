@@ -66,8 +66,8 @@
 | `HostFilePickOpen` | `FileTransfer` | `{}` | `{path}` 或 `{cancelled:true}` | 宿主弹选择文件对话框 |
 | `HostFilePickSave` | `FileTransfer` | `{suggestedName?}` | `{path}` 或 `{cancelled:true}` | 宿主弹保存文件对话框 |
 | `HostFileSendAsMessage` | `FileTransfer` | `{conversationId, file}` | `{id}` | 发送 `kind=file` 文件消息 |
-| `HostFileUpload` | `FileTransfer` | `{path}` | `{ok:true, meta}` / 错误 | 宿主代理上传（内置 `FileClient` 完成，进度走 `FileProgress`） |
-| `HostFileDownload` | `FileTransfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | 宿主代理下载（内置 `FileClient` 完成） |
+| `HostFileUpload` | `FileTransfer` | `{path}` | `{ok:true, meta}` / 错误 | **已废弃**（2026-12-29 起宿主不再实现，调用返回 `-32601`；常量保留兼容 v1）；请用 `HostFileService` 取参数后自实现 HTTP（见 [file-transfer-contract.md](file-transfer-contract.md)） |
+| `HostFileDownload` | `FileTransfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | **已废弃**（2026-12-29 起宿主不再实现，调用返回 `-32601`；同上） |
 | `HostCapabilityList` | — | `{}` | `{capabilities:[{name, pluginId, ready}]}` | 列出已声明能力及提供者（同名能力先扫描到者生效） |
 | `HostCapabilityCall` | `CapabilityCall` | `{capability:string, params?:object}` | 任意对象结果 | 调用其他插件提供的能力（见 §6.5）；超时 5 s |
 
@@ -81,7 +81,7 @@
 | `HostPanelPull` | 请求 | `{panelId:string}` | 面板首次可见时由内核发起；插件回 `{}` 并用 `UiPanelUpdate` 推送数据（超时 5 s） |
 | `HostUiAction` | 请求 | `{slot:string, actionId:string, context?:object}` | 用户触发插件动作（见 §6.2 `xpr://action/<actionId>` 链接）；返回 `{}` 或 `{insertText:string}`（超时 5 s） |
 | `HostCommandInvoke` | 请求 | `{command:string, args:string, conversationId?:string}` | 斜杠命令（见 §6.4）：用户输入 `/name args` 且命中 `contributes.commands` 时由内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
-| `HostMessageAction` | 请求 | `{action:string, message:{id,sender,text,replyTo?,via?,seq?,ts?}}` | 消息右键动作（见 §6.6）：用户在消息上选择插件贡献的动作时由客户端内核发起；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
+| `HostMessageAction` | 请求 | `{action:string, message:{id,sender,text,replyTo?,via?,seq?,ts?,kind?:"text"\|"file",file?:{id,name,size,mime?,sha256?}}}` | 消息右键动作（见 §6.6）：用户在消息上选择插件贡献的动作时由客户端内核发起；`kind`/`file` 仅文件消息提供；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
 | `HostCardAction` | 请求 | `{action:string, messageId:string, conversationId:string, values?:object}` | 交互式卡片按钮/表单提交（见 §5 卡片小节）：用户在客户端点击卡片动作或提交表单时由客户端内核发给 `card.plugin` 指定的插件；返回 `{text?}` / `{handled?:true}`（超时 5 s） |
 | `HostScheduleTick` | 请求 | `{id:string, name:string, payload?:any, count:int}` | **服务端（hub 内核）**：定时任务到点发给插件（超时 5 s）；进程外 SDK `host.schedule()` 的 handler 在此被调用，返回 `{}` |
 | `HostCapabilityInvoke` | 请求 | `{capability:string, params?:object, caller:string}` | 插件间能力调用（见 §6.5）：提供者返回结果对象（超时 5 s） |
@@ -112,7 +112,7 @@
 | `HostPipelineInvoke` | host→ | ✅（M4，单插件 80 ms 超时按 pass 放行） |
 | **`HostPing`** | host→ | ✅（M5 起每 30 s 对 Ready 插件发一次，2 s 无响应记「失联」日志） |
 | **`HostPanelPull`** | host→ | ✅ 已实现：右侧插件面板首次可见时内核发请求（params `{panelId}`；插件回 `{}` 后用 `UiPanelUpdate` 推数据） |
-| **`HostUiAction`** | host→ | ✅ 已实现（最小闭环）：`html` 面板内 `xpr://action/<actionId>` 链接触发；返回 `{insertText}` 时宿主插入消息输入框。`ChatComposerToolbar` 槽位仍未接入 |
+| **`HostUiAction`** | host→ | ✅ 已实现：`html` 面板内 `xpr://action/<actionId>` 链接或 `ChatComposerToolbar` 槽位按钮触发（2026-12-21 接入）；返回 `{insertText}` 时宿主插入消息输入框 |
 | **`HostCommandInvoke`** | host→ | ✅ 已实现：输入框 `/` 触发命令补全，回车执行；未授权命令不列出，内核拒绝调用 |
 | **`HostMessageAction`** | host→ | ✅ 已实现（客户端）：消息列表右键菜单列出 `contributes.messageActions`（已授权）；触发后 `Kernel::invokeMessageAction`，返回 `{text}` 则当普通消息发送（走 Outbound 管道） |
 | **`HostCardAction`** | host→ | ✅ 已实现（客户端）：点击带 `card.actions` / `card.form` 的消息弹出交互对话框；选择动作/提交表单后 `Kernel::invokeCardAction` 发往 `card.plugin`；hub `host.send` 自动为 card 补 `plugin` 字段 |
@@ -153,12 +153,12 @@
 | `ChatMessageInbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
 | `ChatMessageOutbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
 | `ChatMessageAcked` | `id` (string), `seq` (int) | ✅ 已发布（MainWindow，收到服务端 ack） |
-| `FileUploaded` | `file` `{name,size,sha256}` | ✅ 已发布（MainWindow，上传完成） |
-| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ✅ 已发布（MainWindow，文件传输进度） |
+| `FileUploaded` | `file` `{name,size,sha256}` | ❌ 已移除（2026-12-29；随文件传输外移，宿主不再发布） |
+| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ❌ 已移除（2026-12-29；随文件传输外移，宿主不再发布；插件用 `UiStatusbarSet` 提示进度） |
 | `ThemeChanged` | `mode` (`"light"`\|`"dark"`), `theme` (string：`"default"` 或 `"plugin:<pluginId>:<themeId>"`) | ✅ 已发布（MainWindow，主题切换/选择插件主题） |
 | `PluginError` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
 
-> 14 个事件均已发布（未订阅的主题依旧不会发送）；其中 `AppReady` 是粘性事件：之后才握手订阅的插件在订阅生效时补收一次最新值。
+> 12 个事件由宿主发布（`FileUploaded`/`FileProgress` 已于 2026-12-29 随文件传输外移移除）；未订阅的主题依旧不会发送；其中 `AppReady` 是粘性事件：之后才握手订阅的插件在订阅生效时补收一次最新值。
 
 ---
 
@@ -450,7 +450,7 @@ host.provide('greet', (params) => ({ text: `hi ${params.name}` }));
 - `title`：菜单里显示的文字（≤60；缺省用 id）。
 - `permission`：可选；声明后只有插件已信任且该权限被授予时动作才出现在右键菜单，调用时内核再次校验（未授权不发请求）。
 - 右侧列表（`MessageModel` 的快照）→ 菜单项 `title`；点击后内核发
-  `HostMessageAction {action:id, message:{id, sender, text, replyTo?, via?, seq?, ts?}}`（超时 5 s）。
+  `HostMessageAction {action:id, message:{id, sender, text, replyTo?, via?, seq?, ts?, kind?, file?}}`（超时 5 s；文件消息时 `kind:"file"` 并附带 `file:{id,name,size,mime?,sha256?}`）。
 - 插件返回 `{text}` → 宿主把 text 当普通消息发送（仍走 Outbound 管道）；返回 `{handled:true}`（无 text）→ 视为已处理；`{}`/`{handled:false}` → 无操作。
 - 实现：客户端 `Manifest` 解析 + `Kernel::messageActions()/invokeMessageAction()` + `MainWindow` 消息视图右键菜单；服务端内核不使用该扩展点（清单中忽略）。
 

@@ -50,8 +50,8 @@ inline constexpr const char *kPresenceChanged = "PresenceChanged";
 inline constexpr const char *kMessageInbound = "ChatMessageInbound";
 inline constexpr const char *kMessageOutbound = "ChatMessageOutbound";
 inline constexpr const char *kMessageAcked = "ChatMessageAcked";
-inline constexpr const char *kFileUploaded = "FileUploaded";
-inline constexpr const char *kFileProgress = "FileProgress";
+inline constexpr const char *kFileUploaded = "FileUploaded"; // 已废弃（2026-12-29 起宿主不再发布）
+inline constexpr const char *kFileProgress = "FileProgress"; // 已废弃（同上）
 inline constexpr const char *kThemeChanged = "ThemeChanged";
 inline constexpr const char *kPluginError = "PluginError";
 } // namespace events
@@ -111,13 +111,13 @@ inline constexpr const char *kHostStop = "HostStop";
 inline constexpr const char *kHostCapabilityList = "HostCapabilityList";
 inline constexpr const char *kHostCapabilityCall = "HostCapabilityCall";
 
-// 文件传输（宿主代理 host.file.*）：会话参数 / 文件对话框 / 发送文件消息 / 代理传输
+// 文件传输宿主能力（host.file.*，权限 FileTransfer）：会话参数 / 文件对话框 / 发送文件消息；HostFileUpload/Download 已废弃
 inline constexpr const char *kHostFileService = "HostFileService";
 inline constexpr const char *kHostFilePickOpen = "HostFilePickOpen";
 inline constexpr const char *kHostFilePickSave = "HostFilePickSave";
 inline constexpr const char *kHostFileSendAsMessage = "HostFileSendAsMessage";
-inline constexpr const char *kHostFileUpload = "HostFileUpload";
-inline constexpr const char *kHostFileDownload = "HostFileDownload";
+inline constexpr const char *kHostFileUpload = "HostFileUpload"; // 已废弃（2026-12-29 起宿主不再实现，调用返回 -32601；保留常量兼容 v1）
+inline constexpr const char *kHostFileDownload = "HostFileDownload"; // 已废弃（同上）
 
 // host → plugin
 inline constexpr const char *kHostWelcome = "HostWelcome";
