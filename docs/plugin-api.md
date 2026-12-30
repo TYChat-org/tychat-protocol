@@ -66,8 +66,8 @@
 | `HostFilePickOpen` | `FileTransfer` | `{}` | `{path}` 或 `{cancelled:true}` | 宿主弹选择文件对话框 |
 | `HostFilePickSave` | `FileTransfer` | `{suggestedName?}` | `{path}` 或 `{cancelled:true}` | 宿主弹保存文件对话框 |
 | `HostFileSendAsMessage` | `FileTransfer` | `{conversationId, file}` | `{id}` | 发送 `kind=file` 文件消息 |
-| `HostFileUpload` | `FileTransfer` | `{path}` | `{ok:true, meta}` / 错误 | **已废弃**（2026-12-29 起宿主不再实现，调用返回 `-32601`；常量保留兼容 v1）；请用 `HostFileService` 取参数后自实现 HTTP（见 [file-transfer-contract.md](file-transfer-contract.md)） |
-| `HostFileDownload` | `FileTransfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | **已废弃**（2026-12-29 起宿主不再实现，调用返回 `-32601`；同上） |
+| `HostFileUpload` | `FileTransfer` | `{path}` | `{ok:true, meta}` / 错误 | **已废弃**（2026-12-30 起宿主不再实现，调用返回 `-32601`；常量保留兼容 v1）；请用 `HostFileService` 取参数后自实现 HTTP（见 [file-transfer-contract.md](file-transfer-contract.md)） |
+| `HostFileDownload` | `FileTransfer` | `{fileId, savePath}` | `{ok:true, savePath}` / 错误 | **已废弃**（2026-12-30 起宿主不再实现，调用返回 `-32601`；同上） |
 | `HostCapabilityList` | — | `{}` | `{capabilities:[{name, pluginId, ready}]}` | 列出已声明能力及提供者（同名能力先扫描到者生效） |
 | `HostCapabilityCall` | `CapabilityCall` | `{capability:string, params?:object}` | 任意对象结果 | 调用其他插件提供的能力（见 §6.5）；超时 5 s |
 
@@ -153,12 +153,12 @@
 | `ChatMessageInbound` | `message` `{id,conversationId,senderId,senderName,text,seq,at,via?}` | ✅ 已发布（MainWindow） |
 | `ChatMessageOutbound` | `message` 同上（`seq` 可能为 0） | ✅ 已发布（MainWindow） |
 | `ChatMessageAcked` | `id` (string), `seq` (int) | ✅ 已发布（MainWindow，收到服务端 ack） |
-| `FileUploaded` | `file` `{name,size,sha256}` | ❌ 已移除（2026-12-29；随文件传输外移，宿主不再发布） |
-| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ❌ 已移除（2026-12-29；随文件传输外移，宿主不再发布；插件用 `UiStatusbarSet` 提示进度） |
+| `FileUploaded` | `file` `{name,size,sha256}` | ❌ 已移除（2026-12-30；随文件传输外移，宿主不再发布） |
+| `FileProgress` | `{kind:"upload"\|"download", sent?, received?, total}` | ❌ 已移除（2026-12-30；随文件传输外移，宿主不再发布；插件用 `UiStatusbarSet` 提示进度） |
 | `ThemeChanged` | `mode` (`"light"`\|`"dark"`), `theme` (string：`"default"` 或 `"plugin:<pluginId>:<themeId>"`) | ✅ 已发布（MainWindow，主题切换/选择插件主题） |
 | `PluginError` | `pluginId` (string), `code` (`failed`\|`crashed`), `message` (string) | ✅ 已发布（Kernel，插件 Failed/Crashed 时） |
 
-> 12 个事件由宿主发布（`FileUploaded`/`FileProgress` 已于 2026-12-29 随文件传输外移移除）；未订阅的主题依旧不会发送；其中 `AppReady` 是粘性事件：之后才握手订阅的插件在订阅生效时补收一次最新值。
+> 12 个事件由宿主发布（`FileUploaded`/`FileProgress` 已于 2026-12-30 随文件传输外移移除）；未订阅的主题依旧不会发送；其中 `AppReady` 是粘性事件：之后才握手订阅的插件在订阅生效时补收一次最新值。
 
 ---
 

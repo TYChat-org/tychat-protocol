@@ -50,7 +50,7 @@ inline constexpr const char *kPresenceChanged = "PresenceChanged";
 inline constexpr const char *kMessageInbound = "ChatMessageInbound";
 inline constexpr const char *kMessageOutbound = "ChatMessageOutbound";
 inline constexpr const char *kMessageAcked = "ChatMessageAcked";
-inline constexpr const char *kFileUploaded = "FileUploaded"; // 已废弃（2026-12-29 起宿主不再发布）
+inline constexpr const char *kFileUploaded = "FileUploaded"; // 已废弃（2026-12-30 起宿主不再发布）
 inline constexpr const char *kFileProgress = "FileProgress"; // 已废弃（同上）
 inline constexpr const char *kThemeChanged = "ThemeChanged";
 inline constexpr const char *kPluginError = "PluginError";
@@ -116,7 +116,7 @@ inline constexpr const char *kHostFileService = "HostFileService";
 inline constexpr const char *kHostFilePickOpen = "HostFilePickOpen";
 inline constexpr const char *kHostFilePickSave = "HostFilePickSave";
 inline constexpr const char *kHostFileSendAsMessage = "HostFileSendAsMessage";
-inline constexpr const char *kHostFileUpload = "HostFileUpload"; // 已废弃（2026-12-29 起宿主不再实现，调用返回 -32601；保留常量兼容 v1）
+inline constexpr const char *kHostFileUpload = "HostFileUpload"; // 已废弃（2026-12-30 起宿主不再实现，调用返回 -32601；保留常量兼容 v1）
 inline constexpr const char *kHostFileDownload = "HostFileDownload"; // 已废弃（同上）
 
 // host → plugin
